@@ -1,5 +1,9 @@
 # Especificación SDD — Backend de HospitaPulse
 
+> **Documento histórico de referencia.** La versión organizada con Spec Kit,
+> incluyendo plan, tareas completadas, modelo de datos y contratos, está en
+> [`taskify/specs/001-hospitapulse-mvp/`](../../taskify/specs/001-hospitapulse-mvp/).
+
 ## 1. Propósito y alcance
 
 Especificar los contratos, reglas de dominio, autorización, persistencia y
@@ -13,6 +17,23 @@ encuestas anónimas, indicadores agregados y el asistente Gemini.
   eventos, comunicaciones y consulta de auditoría).
 - **Restricción crítica:** privacidad de resultados con tamaño de muestra mínimo
   `N ≥ 5`.
+
+### Estructura vigente del backend
+
+La composición HTTP se realiza en `src/app/api/v1/router.py` y publica cinco
+familias bajo `/api/v1`: `/asistente`, `/auth`, `/encuestas`, `/institucional`
+y `/personal`.
+
+- `auth`, `usuarios`, `encuestas`, `asistente` e `institucional` tienen código
+  conectado a la API.
+- `areas`, `auditoria`, `notificaciones`, `reportes` y `supresion` son
+  scaffolding futuro: no tienen routers ni contratos públicos registrados.
+- La auditoría implementada pertenece actualmente al módulo `institucional`.
+- La supresión `N >= 5` y los indicadores pertenecen actualmente al módulo
+  `encuestas`.
+- `migrations/versions/` contiene la migración inicial del esquema.
+- Las pruebas del backend viven en `tests/`; la prueba de carga está en
+  `tests/load/indicators.js`.
 
 El proyecto menciona SSO/Keycloak en documentación de análisis, pero el alcance
 de esta iteración usa credenciales locales y JWT en cookie HttpOnly. SSO/Keycloak
@@ -59,7 +80,7 @@ Docker Compose desde el servicio `db` definido en `compose.yaml`.
 - El servicio debe incluir un healthcheck con `pg_isready` para detectar cuándo
   la base está disponible.
 - Los pasos de configuración y los comandos operativos se documentan en el
-  [README](../README.md); esta especificación define el comportamiento esperado.
+  [README](../../README.md); esta especificación define el comportamiento esperado.
 
 Esta configuración describe el entorno local de desarrollo, no una política de
 despliegue de producción.
@@ -647,7 +668,7 @@ prometer anonimato si la arquitectura o los metadatos permiten reidentificación
 
 > Prepara el backend para despliegue productivo sin reutilizar valores de
 > desarrollo. Lee los requisitos RNF-07 a RNF-09 y los criterios BE-AC-16 y
-> BE-AC-17 de `docs/spec-backend.md`. Exige HTTPS, secretos inyectados desde un
+> BE-AC-17 de `docs/specs/spec-backend.md`. Exige HTTPS, secretos inyectados desde un
 > gestor seguro, base de datos no pública, migraciones controladas, backups con
 > restauración probada y logging minimizado. Documenta qué configuración debe
 > proporcionar TI y cuáles controles siguen pendientes. No afirmes que la
@@ -657,7 +678,7 @@ prometer anonimato si la arquitectura o los metadatos permiten reidentificación
 ### BE-PROMPT-08 — Invitaciones y recuperación por correo
 
 > Implementa invitación de cuentas y recuperación de contraseña según BE-RF-09 y
-> BE-RF-10 de `docs/spec-backend.md`. Usa tokens aleatorios de un solo uso,
+> BE-RF-10 de `docs/specs/spec-backend.md`. Usa tokens aleatorios de un solo uso,
 > expirables y persistidos solo como hash; verifica el correo institucional
 > conforme a una allowlist configurable; evita enumerar cuentas, aplica límites
 > de frecuencia y no envíes contraseñas por correo. Integra el envío mediante un

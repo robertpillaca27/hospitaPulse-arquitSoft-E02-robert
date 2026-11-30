@@ -258,11 +258,11 @@ en el frontend no concede ni elimina permisos.
 | Documento | Uso para el informe |
 |---|---|
 | `README.md` | Preparación local, Docker Compose, roles, PostgreSQL, Redis y acceso temporal. |
-| `docs/spec.md` | Especificación maestra, alcance, autenticación, roles y despliegue. |
-| `docs/spec-backend.md` | Contratos FastAPI, privacidad, persistencia, EFS y criterios backend. |
-| `docs/spec-frontend.md` | UX, sesiones, cookie, API por mismo origen y validación Cloudflare. |
-| `docs/presentacion-final.md` | Guion de exposición y respuestas para la defensa. |
-| `docs/escalabilidad-y-operacion.md` | Propuesta de escalado y operación AWS; no aplicada. |
+| `docs/specs/spec.md` | Especificación maestra, alcance, autenticación, roles y despliegue. |
+| `docs/specs/spec-backend.md` | Contratos FastAPI, privacidad, persistencia, EFS y criterios backend. |
+| `docs/specs/spec-frontend.md` | UX, sesiones, cookie, API por mismo origen y validación Cloudflare. |
+| `docs/specs/presentacion-final.md` | Guion de exposición y respuestas para la defensa. |
+| `docs/specs/escalabilidad-y-operacion.md` | Propuesta de escalado y operación AWS; no aplicada. |
 | `docs/01-analisis-de-sistema/` | Actores, historias, requisitos, atributos, restricciones y decisiones. |
 | `docs/02-arquitectura-software/` | Arquitectura inicial, capas y estructura backend/frontend. |
 | `docs/03-diseño-de-software/` | Principios, patrones y diseño interno. |

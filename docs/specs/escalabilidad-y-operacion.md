@@ -76,9 +76,9 @@ recursos.
 ## 4. Prueba de carga y criterios de aceptación
 
 La ejecución local registrada está en
-[`evidence/k6-indicators-output.txt`](./evidence/k6-indicators-output.txt) y su
+[`evidence/k6-indicators-output.txt`](../evidence/k6-indicators-output.txt) y su
 resumen sin credenciales en
-[`evidence/k6-indicators-summary.json`](./evidence/k6-indicators-summary.json).
+[`evidence/k6-indicators-summary.json`](../evidence/k6-indicators-summary.json).
 
 Para una evaluación posterior en AWS:
 

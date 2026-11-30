@@ -1,5 +1,9 @@
 # Especificación SDD — Frontend de HospitaPulse
 
+> **Documento histórico de referencia.** La versión organizada con Spec Kit,
+> incluyendo plan, tareas completadas, modelo de datos y contratos, está en
+> [`taskify/specs/001-hospitapulse-mvp/`](../../taskify/specs/001-hospitapulse-mvp/).
+
 ## 1. Propósito y alcance
 
 Definir la experiencia de inicio de sesión, navegación por rol, respuesta de
@@ -10,6 +14,20 @@ encuestas, consulta de indicadores y gestión visual de sesión.
   entorno.
 - El frontend aplica navegación y presentación por rol, pero no sustituye la
   autorización obligatoria del backend.
+
+### Estructura vigente del frontend
+
+- Las rutas ejecutables usan Next.js App Router en `frontend/src/app/`.
+- Las páginas directas son `/`, `/encuestas`, `/personal` y
+  `/recuperar-contrasena`.
+- `/modulos/[module]` atiende los módulos institucionales conectados.
+- Los clientes HTTP viven en `frontend/src/lib/api/`; los componentes
+  compartidos en `frontend/src/components/`.
+- Las pruebas unitarias están en `frontend/tests/` y el E2E en
+  `frontend/e2e/core-flow.spec.ts`.
+- No existen actualmente `frontend/src/features/`, `frontend/src/types/`,
+  `frontend/public/` ni un cliente generado desde OpenAPI. La validación de
+  contratos se realiza en clientes TypeScript explícitos.
 
 ## Validación automatizada disponible
 
@@ -282,7 +300,7 @@ El frontend debe integrarse, como mínimo, con estos contratos:
   `/institucional/reconocimientos`, `/institucional/organigrama`,
   `/institucional/eventos`, `/institucional/comunicaciones` y
   `/institucional/auditoria`: lectura y operaciones MVP según los permisos
-  descritos en `spec-backend.md`.
+  descritos en `docs/specs/spec-backend.md`.
 
 Las peticiones que dependan de cookie deben configurarse para incluir
 credenciales según el cliente HTTP usado y las políticas de origen/CORS.
@@ -342,7 +360,7 @@ credenciales según el cliente HTTP usado y las políticas de origen/CORS.
 | FE-AC-35 | Frontend en `127.0.0.1:3000` consulta el backend | La cookie de sesión no existe o expiró | El cliente usa el mismo origen `127.0.0.1:8000`, recibe `401` controlado y cambia inmediatamente el estado de Encuestas a acceso de inicio de sesión, sin permanecer cargando. |
 | FE-AC-36 | La aplicación se abre por HTTPS de un túnel Cloudflare | Se autentica un usuario y se consultan módulos protegidos | Frontend y `/api/v1` usan el mismo origen HTTPS; no hay contenido mixto ni error CORS, y la cookie HttpOnly se envía con `credentials: include`. |
 | FE-AC-37 | Se reinicia el servicio temporal de Cloudflare | Vuelve a obtenerse la URL del túnel | Se documenta que `trycloudflare.com` puede cambiar; los clientes reciben la nueva dirección sin presentarla como dominio permanente. |
-| FE-AC-36 | Administrador sube un Excel válido | Se importa el personal | Se crean cuentas nuevas en la base desplegada, se muestra el usuario y contraseña temporal una sola vez y se informan filas creadas u omitidas. |
+| FE-AC-38 | Administrador sube un Excel válido | Se importa el personal | Se crean cuentas nuevas en la base desplegada, se muestra el usuario y contraseña temporal una sola vez y se informan filas creadas u omitidas. |
 
 ## 6. Prompt técnico de implementación — Frontend
 

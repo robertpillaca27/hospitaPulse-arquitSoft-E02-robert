@@ -3,6 +3,31 @@
  Robert Pillaca Choquehuanca
 ## Descripción
 Plataforma de analítica y gestión institucional orientada a medir, procesar y mitigar el desgaste emocional o burnout y el clima organizacional en el hospital regional. El módulo de encuestas aplica anonimización y supresión de agregados con N < 5; el sistema requiere validación institucional antes de procesar datos reales. La integración con SIGA, INFORHUS y autenticación Keycloak se mantiene como evolución futura.
+
+ ## Estructura del repositorio
+
+ HospitaPulse es una aplicación fullstack con despliegues separados:
+
+ - `src/app/`: API FastAPI; `api/v1/` compone auth, personal, encuestas,
+   asistente y módulos institucionales.
+ - `frontend/`: Next.js App Router, clientes HTTP, componentes, Vitest y Playwright.
+ - `tests/`: pytest y carga k6.
+ - `migrations/`: migración Alembic.
+ - `docs/specs/`: especificaciones vigentes, informe, presentación y operación.
+ - `docs/01-analisis-de-sistema/` a `docs/04-modelo-c4/`: diseño académico y
+   arquitectura inicial.
+ - `taskify/`: proyecto Spec Kit independiente; su especificación activa es
+   `taskify/specs/001-hospitapulse-mvp/`.
+ - `compose.yaml`, `Dockerfile`, `frontend/Dockerfile` y `.github/workflows/`:
+   ejecución local, contenedores, CI y despliegue AWS.
+
+ La descripción detallada y vigente de la arquitectura de carpetas está en
+ [`docs/02-arquitectura-software/estructura-backend-frontend.md`](docs/02-arquitectura-software/estructura-backend-frontend.md).
+
+ Los módulos backend `areas`, `auditoria`, `notificaciones`, `reportes` y
+ `supresion` son scaffolding futuro sin routers implementados. Sus capacidades
+ actuales, cuando existen, residen en `encuestas` o `institucional`.
+
  ## Caso de estudio
 Sistemas de evaluación de clima organizacional y tableros analíticos institucionales del sector salud como referencia funcional.
  ## Curso
@@ -14,7 +39,7 @@ Sistemas de evaluación de clima organizacional y tableros analíticos instituci
  encuestas e indicadores, asistente Gemini y pantallas MVP para los módulos
  institucionales de sugerencias, planes, reconocimientos, organigrama, eventos,
  comunicaciones y auditoría. FastAPI expone `GET /api/v1/health`; los contratos
- disponibles se documentan en `docs/spec-backend.md`.
+ disponibles se documentan en `docs/specs/spec-backend.md`.
 
  ### Backend
 
@@ -198,9 +223,9 @@ La cookie de sesión sigue siendo una cookie HttpOnly con JWT firmado localmente
 **SSO/Keycloak no está implementado** en esta versión.
 
 El guion de la presentación final está en
-[`docs/presentacion-final.md`](docs/presentacion-final.md).
+[`docs/specs/presentacion-final.md`](docs/specs/presentacion-final.md).
 El plan de escalabilidad, límites de costo y operación está en
-[`docs/escalabilidad-y-operacion.md`](docs/escalabilidad-y-operacion.md).
+[`docs/specs/escalabilidad-y-operacion.md`](docs/specs/escalabilidad-y-operacion.md).
 
  El asistente de preguntas abiertas usa Gemini desde el backend. Para habilitarlo,
  crea una clave en Google AI Studio y agrega `GEMINI_API_KEY` a `.env`. De forma
@@ -274,7 +299,7 @@ El plan de escalabilidad, límites de costo y operación está en
 
  El detalle consolidado de arquitectura, despliegue, pruebas, autenticación real,
  limitaciones y pendientes se encuentra en
- [docs/informe-implementacion-y-despliegue.md](docs/informe-implementacion-y-despliegue.md).
+ [docs/specs/informe-implementacion-y-despliegue.md](docs/specs/informe-implementacion-y-despliegue.md).
 
   ### Módulos institucionales MVP
 
@@ -290,5 +315,5 @@ El plan de escalabilidad, límites de costo y operación está en
   privacidad/seguridad ni una aprobación para producción. La auditoría aún no
   registra todos los eventos de autenticación; también faltan controles de
   retención, migraciones versionadas, notificaciones y algunas capacidades
-  avanzadas. Revisa `docs/spec.md`, `docs/spec-backend.md` y
-  `docs/spec-frontend.md` para los límites y criterios pendientes.
+  avanzadas. Revisa `docs/specs/spec.md`, `docs/specs/spec-backend.md` y
+  `docs/specs/spec-frontend.md` para los límites y criterios pendientes.
