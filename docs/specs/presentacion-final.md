@@ -167,7 +167,7 @@ institucionales reales.”
 6. Evaluar SSO/OIDC y controles institucionales antes de producción.
 
 La propuesta de escalabilidad y sus condiciones están en
-[docs/escalabilidad-y-operacion.md](./escalabilidad-y-operacion.md); no se
+[docs/specs/escalabilidad-y-operacion.md](./escalabilidad-y-operacion.md); no se
 aplicó ningún cambio de infraestructura AWS.
 
 **Guion:** “Las mejoras de infraestructura dependen de presupuesto y aprobación.
@@ -222,6 +222,6 @@ dirección permanente se necesita un dominio y configuración DNS autorizados.
 - [Especificación backend](./spec-backend.md)
 - [Especificación frontend](./spec-frontend.md)
 - [Informe técnico](./informe-implementacion-y-despliegue.md)
-- [Resultado E2E JUnit](./evidence/playwright-junit.xml)
-- [Resultados k6](./evidence/k6-indicators-output.txt)
+- [Resultado E2E JUnit](../evidence/playwright-junit.xml)
+- [Resultados k6](../evidence/k6-indicators-output.txt)
 - [Plan de escalabilidad y operación](./escalabilidad-y-operacion.md)

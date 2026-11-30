@@ -1,5 +1,12 @@
 # Especificación SDD — HospitaPulse
 
+> **Ubicación y uso:** este archivo conserva la especificación técnica maestra
+> histórica del repositorio. La especificación retrospectiva compatible con
+> Spec Kit y su plan, tareas, contratos y estado de implementación se encuentran
+> en [`taskify/specs/001-hospitapulse-mvp/`](../../taskify/specs/001-hospitapulse-mvp/).
+> No eliminar ni mezclar ambos conjuntos: este documento sirve como fuente
+> detallada de producto, mientras Spec Kit organiza trazabilidad y entrega.
+
 > Especificación maestra. Para consultar requisitos por componente, ver
 > [especificación de Backend](./spec-backend.md) y
 > [especificación de Frontend](./spec-frontend.md). Para la evidencia del
@@ -31,6 +38,30 @@ iterativo del sistema.
   preguntas abiertas con proveedor Gemini. También incluye versiones MVP del
   buzón de sugerencias, planes de mejora, reconocimientos, organigrama,
   actividades y eventos, comunicaciones y consulta de auditoría.
+
+### 2.0 Estructura vigente del proyecto
+
+La estructura ejecutable está organizada como una aplicación fullstack con dos
+unidades desplegables:
+
+- `src/app/`: API FastAPI, módulos, configuración compartida y acceso a datos.
+- `frontend/`: aplicación Next.js con App Router, clientes HTTP, componentes,
+  Vitest y Playwright.
+- `tests/`: pruebas backend y carga k6.
+- `migrations/`: esquema Alembic.
+- `docs/specs/`: esta especificación, los componentes backend/frontend, el
+  informe, la presentación y la propuesta de operación.
+- `taskify/`: entorno Spec Kit independiente, con la reconstrucción en
+  `taskify/specs/001-hospitapulse-mvp/`.
+- `compose.yaml` y las imágenes de contenedor: despliegue local coordinado.
+
+Los paquetes `src/app/modulos/areas`, `auditoria`, `notificaciones`, `reportes`
+y `supresion` contienen scaffolding sin routers ni comportamiento público; no
+se consideran módulos implementados. La auditoría actual está dentro de
+`institucional`, y los indicadores/supresión están integrados en `encuestas`.
+
+La descripción detallada y verificada de la estructura se mantiene en
+[`docs/02-arquitectura-software/estructura-backend-frontend.md`](../02-arquitectura-software/estructura-backend-frontend.md).
 
 ### 2.1 Decisión de alcance de autenticación
 
@@ -716,7 +747,7 @@ normalizadas, no transcripciones literales de los mensajes originales.
 
 ### Prompt H — Caché y prueba de carga
 
-> Implementa la caché Redis de indicadores según `docs/spec-backend.md`:
+> Implementa la caché Redis de indicadores según `docs/specs/spec-backend.md`:
 > claves por año y mes, TTL predeterminado de 60 segundos configurable,
 > invalidación al guardar una respuesta y fallback a PostgreSQL si Redis falla.
 > Cachea solo agregados que cumplen N ≥ 5 o resultados enmascarados sin datos.
@@ -745,6 +776,7 @@ normalizadas, no transcripciones literales de los mensajes originales.
 | RF-22 | `institucional` / comunicaciones | Pruebas de aprobación, audiencia y vigencia |
 | RF-23 | `institucional` / auditoría | Pruebas de acceso de solo lectura y ausencia de secretos/encuestas |
 | RF-24 | `dashboard`, `reportes` e indicadores | Pruebas de comparaciones seguras, supresión complementaria y estados de interfaz |
+| RF-25 | `personal`, página de recuperación y frontend de acceso | Prueba de restablecimiento administrativo y advertencia de recuperación asistida sin simular correo |
 
 ## 10. Criterio de completitud SDD
 
