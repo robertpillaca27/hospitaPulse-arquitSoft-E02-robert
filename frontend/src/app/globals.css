@@ -81,7 +81,7 @@ a { color: inherit; text-decoration: none; }
 .brand { align-items: center; display: flex; gap: 10px; margin: 2px 0 37px 4px; min-height: 48px; }
 .brand-mark { align-items: center; background: var(--green); border-radius: 12px; color: white; display: flex; font-family: Arial, sans-serif; font-size: 31px; font-weight: 400; height: 40px; justify-content: center; line-height: 1; width: 40px; }
 .brand-mark span { margin-top: -3px; }
-.brand-mark.has-custom-logo { background: #fff; overflow: hidden; padding: 3px; }
+.brand-mark.has-custom-logo { background: transparent; overflow: hidden; padding: 3px; }
 .brand-mark.has-custom-logo img { display: block; height: 100%; object-fit: contain; width: 100%; }
 .brand:has(.has-custom-logo) .brand-mark { border: 0; height: 82px; padding: 0; width: 204px; }
 .brand:has(.has-custom-logo) .brand-copy { display: none; }
@@ -575,6 +575,7 @@ h1 span { color: var(--green); }
 .login-visual::after { border: 1px solid rgba(255,255,255,.2); border-radius: 50%; content: ""; height: 420px; position: absolute; right: -180px; top: 70px; width: 420px; }
 .login-visual-brand { align-items: center; display: flex; gap: 12px; position: relative; z-index: 1; }
 .login-visual-brand .brand-mark { background: #fff; color: var(--green); }
+.login-visual-brand .brand-mark.has-custom-logo { background: transparent; }
 .login-visual-brand strong { font-family: var(--font-heading); font-size: 20px; }
 .login-visual-copy { max-width: 490px; position: relative; z-index: 1; }
 .login-visual-copy > span { color: #d6eadf; font-size: 10px; font-weight: 800; letter-spacing: 1.4px; }
