@@ -18,7 +18,9 @@
   contiene usuario ni clave de correlación.
 - **Razón**: evita asociar directamente una respuesta con una cuenta.
 - **Límite**: metadatos, logs y contexto operativo deben revisarse antes de
-  procesar datos reales.
+  procesar datos reales. La marca separada de cuenta y encuesta permite limitar
+  envíos, pero puede facilitar correlación y requiere revisión frente a la
+  constitución; no garantiza anonimato absoluto.
 
 ## Umbral de privacidad
 
@@ -29,7 +31,8 @@
 ## Caché de indicadores
 
 - **Decisión**: Redis con clave `hospitapulse:encuestas:indicadores:año:mes`,
-  TTL configurable e invalidación al registrar respuestas.
+  TTL configurable e invalidación al registrar respuestas de bienestar. Los
+  indicadores de equipo consultan la base sin esa caché.
 - **Razón**: reduce lecturas repetidas sin almacenar respuestas ni identidad.
 - **Alternativa**: caché en memoria; se descartó para mantener los límites entre
   procesos y permitir degradación explícita.
@@ -48,6 +51,14 @@
   responsable de estados.
 - **Razón**: combina interfaz web responsiva, bundling y despliegue standalone.
 - **Alternativa**: SPA separada; no se consideró necesaria para el MVP.
+
+## Gestión mensual y reporte
+
+- **Decisión**: modo automático o manual y formato integrado o independiente.
+  Se conserva la unicidad por año, mes y tipo y se reutilizan preguntas previas.
+- **Decisión**: generar el PDF en el frontend desde agregados divulgables.
+- **Límite**: el informe es de percepción, no clínico; los envíos históricos
+  pueden no corresponder a personas distintas.
 
 ## Módulos institucionales
 
@@ -70,3 +81,5 @@
 - **Límite**: la URL temporal y la infraestructura no sustituyen dominio,
   certificado, observabilidad, migraciones controladas ni aprobación
   institucional.
+- **Aislamiento**: local y AWS tienen datos y cuentas propios; una copia requiere
+  autorización expresa y respaldo. Cloudflare no ejecuta el programador.

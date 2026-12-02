@@ -9,6 +9,8 @@ Ejecutar los comandos desde la raíz del repositorio.
 - Docker con Compose.
 - Archivo `.env` derivado de `.env.example`.
 - `frontend/.env.local` derivado de `frontend/.env.example`.
+- Para validar recuperación por correo: `SMTP_HOST`, `SMTP_PORT`,
+  `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` y `PASSWORD_RESET_URL`.
 
 ## Validación local de infraestructura
 
@@ -61,6 +63,38 @@ Validar:
 2. inicio administrativo y consulta de indicadores;
 3. creación de `staff`, cambio de contraseña temporal y encuesta.
 
+Validación manual adicional:
+
+1. abrir `/perfil`, actualizar nombre, correo de respaldo y foto;
+2. cambiar contraseña conociendo la actual;
+3. iniciar sesión como administrador y reemplazar/restaurar el logo;
+4. solicitar recuperación y usar el enlace recibido una sola vez.
+
+## Validación de encuestas y reporte mensual
+
+1. Como administrador, abrir `/gestion-encuestas`, elegir modo automático o
+   manual y seleccionar clima integrado o independiente.
+2. Crear una encuesta de prueba con preguntas propias. En automático, usar un
+   mes futuro; en manual, elegir un periodo sin encuesta del mismo tipo.
+3. Como `staff`, seleccionar un periodo abierto y completar todas sus preguntas.
+   Reabrirlo e intentar enviar de nuevo: debe aparecer el aviso de participación.
+4. Con datos de prueba, verificar supresión con menos de cinco envíos y
+   agregados por periodo y tipo con cinco o más.
+5. Como administrador, descargar el PDF y revisar indicadores, dimensiones,
+   recomendaciones y advertencia de informe no clínico.
+
+Ejecutar pruebas focalizadas:
+
+```bash
+pytest -q tests/test_encuestas_mensuales.py
+cd frontend
+npx vitest run tests/monthly-report.test.ts
+npx playwright test e2e/monthly-surveys.spec.ts
+```
+
+Los datos históricos pueden incluir respuestas repetidas y no tienen marcas
+retroactivas recuperables. No añadir respuestas de prueba a datos reales.
+
 ## Prueba de carga local
 
 Solo contra `localhost` o `127.0.0.1`, con credenciales autorizadas:
@@ -84,5 +118,10 @@ y OIDC. Antes de usarlo:
 1. definir rol y permisos AWS;
 2. confirmar entorno ECS/ECR/ALB/Cloud Map/EFS;
 3. inyectar secretos fuera del código;
-4. verificar migraciones, salud y persistencia;
+4. respaldar y verificar migraciones, salud y persistencia: el workflow no
+   ejecuta migraciones automáticamente;
 5. no tratar la URL `trycloudflare.com` como dominio institucional.
+
+La creación automática ocurre en la API y requiere API y PostgreSQL disponibles;
+el túnel solo proporciona acceso. Las bases y cuentas de local y AWS son
+independientes y no se sincronizan automáticamente.

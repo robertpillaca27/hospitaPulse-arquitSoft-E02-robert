@@ -137,7 +137,12 @@ export function getInstitutionalSession(): Promise<SessionUser> {
   return request("/api/v1/auth/me", { method: "GET" }, (value): value is SessionUser =>
     isRecord(value)
     && typeof value.id === "string"
+    && typeof value.username === "string"
     && typeof value.nombre_completo === "string"
+    && typeof value.email === "string"
+    && typeof value.activo === "boolean"
     && (value.rol === "admin" || value.rol === "supervisor" || value.rol === "staff")
-    && typeof value.debe_cambiar_password === "boolean");
+    && typeof value.debe_cambiar_password === "boolean"
+    && (value.email_respaldo === null || typeof value.email_respaldo === "string")
+    && typeof value.tiene_foto === "boolean");
 }

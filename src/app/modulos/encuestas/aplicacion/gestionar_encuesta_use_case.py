@@ -1,7 +1,8 @@
 """Use cases for automatically creating monthly surveys and accepting answers."""
 
 import logging
-from datetime import date
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
 from app.modulos.encuestas.aplicacion.indicadores_cache import (
     CacheUnavailableError,
@@ -19,6 +20,15 @@ _MESES = (
     "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre",
 )
 logger = logging.getLogger(__name__)
+
+
+def fecha_lima() -> date:
+    return datetime.now(ZoneInfo("America/Lima")).date()
+
+
+def titulo_mensual(tipo: str, anio: int, mes: int) -> str:
+    nombre = "Clima de equipo" if tipo == "equipo" else "Pulso de bienestar"
+    return f"{nombre} · {_MESES[mes - 1].capitalize()} {anio}"
 
 
 class EncuestaNoEncontradaError(LookupError):
@@ -42,18 +52,17 @@ class GestionarEncuestaUseCase:
 
     def obtener_encuesta_actual(self, hoy: date | None = None) -> Encuesta:
         """Return this month's survey, creating it once if it does not exist."""
-        periodo = hoy or date.today()
-        mes = _MESES[periodo.month - 1]
+        periodo = hoy or fecha_lima()
         return self._repository.obtener_o_crear_mensual(
             anio=periodo.year,
             mes=periodo.month,
-            titulo=f"Pulso de bienestar · {mes.capitalize()} {periodo.year}",
+            titulo=titulo_mensual("bienestar", periodo.year, periodo.month),
             descripcion="Cuéntanos cómo ha sido tu experiencia en el hospital este mes.",
             preguntas=PLANTILLA_PULSO_MENSUAL,
         )
 
     def registrar_respuesta(
-        self, encuesta_id: str, respuestas: tuple[RespuestaAnonima, ...]
+        self, encuesta_id: str, respuestas: tuple[RespuestaAnonima, ...], usuario_id: str,
     ) -> None:
         """Validate a complete response and persist it without respondent identity."""
         encuesta = self._repository.obtener_por_id(encuesta_id)
@@ -71,7 +80,7 @@ class GestionarEncuestaUseCase:
         if any(not 1 <= respuesta.valor <= 5 for respuesta in respuestas):
             raise ValueError("El valor de cada respuesta debe estar entre 1 y 5.")
 
-        self._repository.registrar_respuesta(encuesta_id, respuestas)
+        self._repository.registrar_respuesta(encuesta_id, respuestas, usuario_id)
         if self._indicadores_cache is not None:
             try:
                 self._indicadores_cache.invalidar(encuesta.anio, encuesta.mes)

@@ -60,7 +60,7 @@ def _ready_user(user: CurrentUser) -> UsuarioPersonalModel:
 
 def _manager(user: CurrentUser) -> UsuarioPersonalModel:
     user = _ready_user(user)
-    if user.rol not in {RolPersonal.ADMIN, RolPersonal.SUPERVISOR}:
+    if user.rol != RolPersonal.ADMIN:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No tienes permiso para esta acción.")
     return user
 

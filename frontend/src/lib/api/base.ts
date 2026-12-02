@@ -1,9 +1,21 @@
 export function getApiBaseUrl(): string {
-  if (typeof window !== "undefined" && window.location.protocol === "https:") {
-    return "";
+  const configured = process.env.NEXT_PUBLIC_API_BASE_URL?.trim();
+
+  if (typeof window !== "undefined") {
+    if (window.location.protocol === "https:") {
+      return "";
+    }
+    if (!configured) {
+      return "";
+    }
+
+    const url = new URL(configured);
+    if (url.hostname === "localhost" || url.hostname === "127.0.0.1") {
+      url.hostname = window.location.hostname;
+    }
+    return url.toString().replace(/\/+$/, "").replace(/\/api\/v1$/, "");
   }
 
-  const configured = process.env.NEXT_PUBLIC_API_BASE_URL?.trim();
   if (!configured) {
     throw new Error("Falta configurar NEXT_PUBLIC_API_BASE_URL.");
   }

@@ -28,6 +28,31 @@ Plataforma de analítica y gestión institucional orientada a medir, procesar y 
  `supresion` son scaffolding futuro sin routers implementados. Sus capacidades
  actuales, cuando existen, residen en `encuestas` o `institucional`.
 
+ ### Perfil, logo y recuperación de contraseña
+
+ Cada usuario puede abrir `/perfil` para cambiar su nombre visible, foto, correo
+ de respaldo y contraseña. Los administradores también pueden subir o restaurar
+ el logo institucional. Se aceptan JPG, PNG y WebP de hasta 2 MB; los archivos se
+ guardan en PostgreSQL.
+
+ Para habilitar la recuperación propia por correo, configura en `.env`:
+
+ ```env
+ SMTP_HOST=smtp.gmail.com
+ SMTP_PORT=587
+ SMTP_USERNAME=tu-cuenta@gmail.com
+ SMTP_PASSWORD=tu-clave-de-aplicacion
+ SMTP_FROM=tu-cuenta@gmail.com
+ SMTP_USE_TLS=true
+ PASSWORD_RESET_URL=http://localhost:3000/recuperar-contrasena
+ ```
+
+ Gmail requiere una contraseña de aplicación, no la contraseña normal. La clave
+ y el SMTP nunca se envían al frontend. Los enlaces caducan en 30 minutos, son
+ de un solo uso y se envían únicamente al correo de respaldo guardado por el
+ usuario. Si SMTP no está configurado, la aplicación informa al usuario que
+ contacte al administrador en lugar de fingir un envío.
+
  ## Caso de estudio
 Sistemas de evaluación de clima organizacional y tableros analíticos institucionales del sector salud como referencia funcional.
  ## Curso
@@ -65,9 +90,12 @@ Sistemas de evaluación de clima organizacional y tableros analíticos instituci
  npm run dev
  ```
 
- Next.js estará en `http://localhost:3000` y consultará
- `NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:8000`. La pantalla mostrará
- si el endpoint de salud respondió o si hubo un error de conexión.
+ Next.js estará en `http://localhost:3000` y consultará la API en el puerto
+ 8000 del mismo host local, aunque `NEXT_PUBLIC_API_BASE_URL` use `127.0.0.1`.
+ El servidor de desarrollo utiliza `frontend/.next-dev/` para evitar conflictos
+ con la compilación de producción en `frontend/.next/`.
+ En AWS se usa la URL configurada del balanceador; con HTTPS se utiliza el
+ mismo origen para que el túnel enrute las solicitudes `/api/v1`.
 
  ### Acceso desde otro dispositivo de la red local
 
@@ -115,13 +143,32 @@ Sistemas de evaluación de clima organizacional y tableros analíticos instituci
  ### Encuestas y PostgreSQL
 
  El menú **Encuestas** solicita inicio de sesión con una cuenta de rol
- `staff` (**Personal**) para abrir y responder la encuesta mensual activa.
+ `staff` (**Personal**) para seleccionar y responder encuestas por mes.
  Las cuentas `admin` y `supervisor` no pueden responder encuestas; usan sus
  menús de gestión e indicadores. Una cuenta de personal activa puede responder; una
- contraseña temporal debe cambiarse antes de continuar. La identidad de la sesión
- solo autoriza el acceso y nunca se asocia a la respuesta guardada. El backend crea una
- encuesta de pulso con preguntas Likert (1–5) cuando inicia el mes o cuando se
- solicita la encuesta actual, y la restricción única por periodo evita duplicados.
+ contraseña temporal debe cambiarse antes de continuar. Las respuestas no guardan
+ la identidad y el personal puede responder una vez por encuesta abierta. Se guarda
+ una marca de participación por separado. Los registros y metadatos técnicos no
+ garantizan anonimato absoluto. Los envíos históricos sin marca no permiten
+ determinar quién respondió: esas personas podrán enviar una vez más.
+
+ El administrador puede elegir creación automática o manual en **Gestionar
+ encuestas** y seleccionar clima de equipo independiente o integrado con bienestar.
+ En automático, el backend genera los cuestionarios Likert (1–5), copia las últimas
+ preguntas definidas para cada grupo, revisa los periodos pendientes cada hora y
+ los recupera al volver a iniciar tras una interrupción. En manual se pueden definir
+ preguntas, dimensión y sentido de puntuación. Se admite una encuesta de cada tipo
+ por periodo, sin duplicar clima integrado e independiente. Las encuestas publicadas
+ no se modifican al cambiar el formato; las pasadas abiertas permanecen disponibles
+ y las futuras se habilitan al llegar su mes, en horario de Lima.
+ Las preguntas iniciales de clima son propuestas, no un instrumento clínico validado.
+ Los reportes mensuales usan agregados con N ≥ 5 respuestas por encuesta, no
+ necesariamente de personas distintas. Los envíos históricos repetidos pueden
+ influir en los resultados y el umbral no garantiza anonimato. Presentan
+ prioridades relativas y sugerencias no diagnósticas, y pueden cambiar si se
+ reciben respuestas tardías. Desde **Reporte del mes**, el administrador puede
+ descargar en PDF los indicadores y recomendaciones del periodo y tipo seleccionados
+ cuando se alcanza el umbral de respuestas.
  PostgreSQL local se inicia con Docker Compose. Copia `.env.example` a `.env`,
  asigna una contraseña local en `POSTGRES_PASSWORD` y actualiza `DATABASE_URL`
  con el mismo usuario y contraseña:
@@ -146,10 +193,8 @@ Sistemas de evaluación de clima organizacional y tableros analíticos instituci
  backend registra una advertencia y obtiene los indicadores directamente de
  PostgreSQL. El caché no almacena respuestas individuales ni identidades.
 
- Con `.env` configurado, inicia/reinicia el backend. Al iniciar, crea las tablas
- de los modelos cargados por la API que falten y asegura la encuesta del mes.
- El repositorio incluye una migración inicial de Alembic. Para aplicarla
- explícitamente en un entorno local, ejecuta `alembic upgrade head` desde la
+ Con `.env` configurado, aplica las migraciones antes de iniciar/reiniciar el backend.
+ Para aplicarlas en un entorno local, ejecuta `alembic upgrade head` desde la
  raíz con las dependencias instaladas. La aplicación todavía usa `create_all`
  al arrancar; las migraciones controladas en despliegues AWS siguen pendientes.
  Si no se configura la

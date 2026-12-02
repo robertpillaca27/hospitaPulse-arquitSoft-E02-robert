@@ -143,11 +143,16 @@ proporcionado por el túnel. El enlace `trycloudflare.com` es temporal y puede
 cambiar si el túnel se reinicia; no constituye un dominio institucional.
 
 Este despliegue de demostración no convierte el MVP en producción aprobada. No
-implementa SSO/Keycloak. Existe una migración inicial de Alembic y scripts
-manuales de respaldo/restauración local, pero el despliegue ECS no aplica
-migraciones automáticamente y no se ha validado una restauración en AWS. La
-configuración temporal debe ser reemplazada por HTTPS institucional, secretos
-administrados, observabilidad y políticas operativas aprobadas.
+implementa SSO/Keycloak. Las migraciones de encuestas se aplicaron de forma
+controlada en la demostración y se verificó la restauración de un respaldo en
+una base aislada. El workflow ECS no aplica migraciones automáticamente ni
+establece respaldos programados. La configuración temporal debe ser reemplazada
+por HTTPS institucional, secretos administrados, observabilidad y políticas
+operativas aprobadas.
+
+El túnel no genera encuestas ni almacena respuestas: conecta al despliegue AWS.
+Local y AWS utilizan bases y cuentas independientes; una copia o sincronización
+requiere autorización explícita y no constituye una sincronización automática.
 
 ## 3. Roles y autorización
 
@@ -157,7 +162,7 @@ interfaz no constituye por sí solo un control de acceso.
 | Rol | Capacidades autorizadas | Capacidades denegadas |
 |---|---|---|
 | `staff` (Personal) | Iniciar sesión; responder encuestas; enviar sugerencias y nominaciones; consultar planes publicados, organigrama, agenda, comunicaciones y reconocimientos propios/publicados. | Consultar indicadores y administrar módulos institucionales. |
-| `supervisor` | Consultar indicadores; moderar sugerencias/reconocimientos; gestionar planes/eventos y preparar comunicaciones. | Responder encuestas, administrar cuentas/organigrama y consultar auditoría. |
+| `supervisor` | Rol conservado para compatibilidad de cuentas existentes; sin acceso al panel administrativo. | Consultar indicadores, moderar módulos o administrar cuentas. |
 | `admin` (Administrador) | Administrar cuentas, módulos institucionales y auditoría; consultar indicadores agregados que cumplan privacidad. | Responder encuestas. |
 
 Una persona no autenticada puede acceder al flujo público de inicio de sesión y
@@ -167,11 +172,15 @@ no puede continuar al resto de las funciones hasta completar el cambio.
 
 ## 4. Requisitos funcionales
 
-### RF-01 — Inicio de sesión inicial
+### RF-01 — Acceso público con inicio de sesión opcional
 
-Al cargar la aplicación sin una sesión válida, el sistema debe presentar el
-formulario de inicio de sesión antes de mostrar el menú y las funciones protegidas.
-Después de autenticar, debe mostrar únicamente las opciones permitidas por el rol.
+Al cargar la aplicación sin sesión se presenta únicamente un selector seguro de
+acceso, sin menú ni contenido interno.
+Las funciones protegidas requieren una sesión y muestran únicamente las opciones
+permitidas por el rol. El personal se autentica desde Encuestas y la
+administración desde su portal separado. Si hay una sesión activa, la portada
+conserva la opción de cerrar sesión. Tras autenticarse, Personal y Administrador
+regresan al panel principal `/` y abren sus módulos mediante el menú.
 
 ### RF-02 — Validación de credenciales
 
@@ -201,12 +210,18 @@ actualizar la sesión autenticada.
 Solo una cuenta autenticada con rol `staff` puede obtener la encuesta actual y
 registrar respuestas. Las solicitudes de cuentas `admin`, `supervisor` o usuarios
 no autenticados deben ser rechazadas por el backend.
+El personal puede seleccionar periodos anteriores abiertos y responderlos; los
+periodos futuros se habilitan al llegar su mes. El administrador elige creación
+automática o manual, formato de clima integrado o independiente y preguntas
+personalizadas.
 
 ### RF-06 — Registro anónimo de respuestas
 
-El sistema debe almacenar las respuestas sin una referencia persistente al
-identificador de la cuenta autenticada. La autenticación autoriza la operación,
-pero no debe vincular la identidad del participante con las respuestas guardadas.
+Las respuestas no contienen el identificador de la cuenta. Se permite un envío
+por persona y encuesta mediante una marca separada. No se pueden identificar
+participantes históricos sin marca, quienes podrán enviar una vez más. No se
+garantiza anonimato absoluto; cinco envíos no implican cinco personas distintas
+debido a posibles repeticiones históricas.
 
 ### RF-07 — Validación de respuestas
 
@@ -228,9 +243,13 @@ confirmación de envío debe seguir visible aunque la cookie se elimine.
 
 ### RF-10 — Indicadores
 
-Solo `admin` y `supervisor` pueden consultar los indicadores. Cuando los datos
+Solo `admin` puede consultar los indicadores. Cuando los datos
 cumplan la regla de privacidad, la respuesta debe incluir el promedio general,
 el promedio por dimensión y el total de respuestas.
+El reporte presenta prioridades relativas y recomendaciones de mejora generales;
+no constituye un diagnóstico y puede cambiar si llegan respuestas tardías.
+El administrador selecciona mes y tipo y puede descargar un PDF con indicadores,
+dimensiones y recomendaciones cuando el resultado no está enmascarado.
 
 ### RF-11 — Regla de privacidad N ≥ 5
 
@@ -251,19 +270,23 @@ entorno, no de valores hardcodeados.
 
 ### RF-13 — Encuesta mensual
 
-Al solicitar la encuesta actual, el sistema debe obtener o crear la encuesta del
-mes correspondiente. La operación debe ser idempotente: solicitudes repetidas
-durante el mismo mes no deben crear encuestas duplicadas.
+En modo automático, la API genera los meses pendientes según la hora de Lima al
+iniciar, cada hora y al consultar encuestas; reutiliza las últimas preguntas por
+grupo. En modo manual, el administrador crea las encuestas; en automático puede
+programar manualmente meses futuros. La unicidad es por año, mes y tipo y no se
+duplica clima de equipo entre formatos. Un cambio de formato no modifica
+encuestas ni respuestas existentes. Si la API o PostgreSQL no están disponibles,
+la generación se recupera al volver a estar disponibles.
 
 ### RF-14 — Caché de indicadores
 
-El backend debe cachear los indicadores agregados por año y mes usando Redis,
+El backend debe cachear los indicadores agregados de bienestar por año y mes usando Redis,
 con TTL configurable (60 segundos por defecto). Solo puede cachear el resultado
 después de aplicar la regla de privacidad: agregados divulgables con **N ≥ 5**
 o resultado enmascarado sin conteos ni promedios cuando **N < 5**. Al guardar
 una nueva respuesta debe invalidar el periodo correspondiente. Si Redis no está
 disponible, la consulta debe continuar desde PostgreSQL y mantener las mismas
-reglas de privacidad.
+reglas de privacidad. Los indicadores de equipo consultan la base sin esa caché.
 
 ### RF-15 — Prueba de carga local de indicadores
 
@@ -292,7 +315,7 @@ la interfaz recibirá un error explícito y no mostrará una respuesta simulada.
 Permitir al personal enviar sugerencias sin asociar la cuenta autenticada, IP,
 servicio u otros identificadores persistentes al contenido. El remitente puede
 seleccionar una categoría y escribir una propuesta; el sistema debe advertir que
-no incluya datos personales ni información clínica. `admin` y `supervisor`
+no incluya datos personales ni información clínica. `admin`
 pueden clasificar, asignar estado y responder institucionalmente sin conocer la
 identidad del remitente. La consulta pública no debe permitir deducir quién
 envió una sugerencia. La confirmación será genérica y no prometerá seguimiento
@@ -300,7 +323,7 @@ individual.
 
 ### RF-18 — Planes de mejora
 
-Permitir a `admin` y `supervisor` crear planes con objetivo, dimensión o tema,
+Permitir a `admin` crear planes con objetivo, dimensión o tema,
 responsable institucional, acciones, fechas, indicador de avance, estado y
 resultado esperado. El personal puede consultar planes publicados. Los planes
 pueden referenciar únicamente indicadores divulgables; no deben incluir
@@ -326,7 +349,7 @@ relacionar el organigrama con respuestas de encuestas.
 
 ### RF-21 — Actividades y eventos
 
-Permitir a `admin` y `supervisor` publicar eventos con título, descripción,
+Permitir a `admin` publicar eventos con título, descripción,
 fecha y hora, ubicación, audiencia y cupos cuando aplique. Usuarios autenticados
 pueden consultar la agenda y registrar o cancelar voluntariamente su asistencia.
 La asistencia se usa solo para la gestión del evento, no para medir clima ni
@@ -372,6 +395,17 @@ puede emitirle una contraseña temporal desde Usuarios y roles, que se muestra
 una sola vez y debe cambiarse inmediatamente después del siguiente inicio de
 sesión. No se debe fingir el envío de un correo ni revelar credenciales fuera
 del flujo administrativo autorizado.
+
+### RF-26 — Perfil, imagen institucional y recuperación propia
+
+Cada usuario autenticado puede actualizar su nombre visible, fotografía y
+correo de respaldo, y cambiar su contraseña conociendo la actual. Solo un
+administrador puede subir o restaurar el logo institucional. Las imágenes deben
+ser JPG, PNG o WebP de hasta 2 MB y se persisten como datos binarios controlados.
+Si se configuran credenciales SMTP, un usuario puede solicitar un enlace de
+recuperación al correo de respaldo; el enlace caduca a los 30 minutos, se usa una
+sola vez y se persiste únicamente su hash. Si SMTP no está disponible, no se
+simula el envío y se informa el proceso alternativo.
 
 ## 5. Contratos de datos y API
 
@@ -429,11 +463,13 @@ respuesta de sesión segura; el token no se expone en el cuerpo JSON del login.
 
 ### 5.3 Obtener encuesta actual
 
-`GET /encuestas/actual`
+`GET /encuestas/actual?tipo={tipo}`
 
 - Requiere una sesión de `staff` que no esté obligada a cambiar contraseña.
 - Devuelve metadatos de la encuesta mensual y sus preguntas.
-- Si no existe la encuesta del mes, la obtiene o la crea de forma idempotente.
+- `tipo` es `bienestar` o `equipo`, con `bienestar` por defecto. En automático
+  se generan pendientes de forma idempotente; en manual, si no existe, devuelve
+  `404`.
 
 ### 5.4 Registrar respuestas
 
@@ -463,17 +499,18 @@ respuesta de sesión segura; el token no se expone en el cuerpo JSON del login.
 - `201 Created`: respuestas aceptadas; acuse de recibo sin identidad del
   participante.
 - `404 Not Found`: encuesta inexistente.
-- `409 Conflict`: encuesta cerrada.
+- `409 Conflict`: encuesta futura, cerrada o ya respondida por la cuenta.
 - `422 Unprocessable Entity`: contenido inválido o regla de dominio incumplida.
 - `401 Unauthorized` o `403 Forbidden`: sesión ausente o rol no autorizado.
 
 ### 5.5 Consultar indicadores
 
-`GET /encuestas/indicadores?anio={anio}&mes={mes}`
+`GET /encuestas/indicadores?anio={anio}&mes={mes}&tipo={tipo}`
 
-- Requiere el rol `admin` o `supervisor`.
+- Requiere el rol `admin`.
 - `anio`: entero entre 2000 y 2100.
 - `mes`: entero entre 1 y 12.
+- `tipo`: `bienestar` o `equipo`, con `bienestar` por defecto.
 - Si `N < 5`, `enmascarado` debe ser verdadero, y `total_respuestas`,
   `promedio_general` y `dimensiones` no deben revelar datos del grupo.
 - Si `N ≥ 5`, se pueden devolver conteo, promedio general y promedio por
@@ -497,6 +534,9 @@ construir los resultados, no solo en la interfaz.
 
 La entidad persistida de respuesta no debe guardar `usuario_id` ni una clave
 alternativa que permita asociar directamente una respuesta a su participante.
+La marca separada de cuenta y encuesta permite limitar envíos, pero junto con
+metadatos operativos puede facilitar correlaciones; no se garantiza anonimato
+absoluto.
 
 ### RNF-03 — Seguridad de credenciales
 
@@ -523,11 +563,11 @@ alternativas ni revelar información sensible.
 
 ## 7. Escenarios de aceptación (Given/When/Then)
 
-### AC-01 — Login previo al sitio
+### AC-01 — Portada pública con acceso dedicado
 
 **Dado** que no existe una sesión válida, **cuando** una persona abre la
-aplicación, **entonces** se muestra el formulario de inicio de sesión y no el
-contenido protegido.
+aplicación, **entonces** ve la portada institucional y accesos separados para
+Personal y Administración; con sesión activa, ve «Cerrar sesión».
 
 ### AC-02 — Menú según rol
 
@@ -585,8 +625,8 @@ el cambio antes de continuar.
 
 ### AC-11 — Idempotencia mensual
 
-**Dado** que ya existe la encuesta del mes, **cuando** se solicita nuevamente la
-encuesta actual, **entonces** se devuelve la existente y no se crea un duplicado.
+**Dado** que ya existe una encuesta de un tipo y mes, **cuando** se solicita
+nuevamente, **entonces** se devuelve la existente y no se crea un duplicado.
 
 ### AC-12 — Caché y privacidad de indicadores
 
@@ -691,16 +731,16 @@ normalizadas, no transcripciones literales de los mensajes originales.
 > separación estricta entre dominio, aplicación, infraestructura y presentación.
 > Acepta una encuesta y una colección no vacía de respuestas Likert enteras de
 > 1 a 5, valida que la encuesta esté abierta y que las preguntas correspondan a
-> ella, y persiste las respuestas sin `usuario_id` ni vínculo recuperable con la
-> identidad autenticada. La autenticación autoriza la operación, pero la
-> identidad no forma parte del modelo persistido de respuesta. Traduce errores de
+> ella, y persiste las respuestas sin `usuario_id` ni vínculo directo con la
+> identidad autenticada. La marca separada de cuenta y encuesta limita nuevos
+> envíos, pero los metadatos pueden permitir correlación. Traduce errores de
 > dominio a respuestas HTTP explícitas y no agregues dependencias de FastAPI o
 > SQLAlchemy al dominio/caso de uso.
 
 ### Prompt C — Indicadores con privacidad de muestra mínima
 
-> Implementa la consulta de indicadores por periodo y ámbito para los roles
-> `admin` y `supervisor`. Aplica en el backend una barrera de privacidad
+> Implementa la consulta de indicadores por periodo y ámbito únicamente para
+> `admin`. Aplica en el backend una barrera de privacidad
 > obligatoria: si el tamaño de muestra es menor que cinco, devuelve un resultado
 > enmascarado sin total, promedio general ni promedios por dimensión. Solo con
 > `N >= 5` calcula y devuelve el total de respuestas y los promedios agregados.
@@ -710,8 +750,8 @@ normalizadas, no transcripciones literales de los mensajes originales.
 ### Prompt D — Autorización del flujo por roles
 
 > Aplica autorización backend por rol para las rutas de HospitaPulse: `staff`
-> puede acceder a encuestas y registrar respuestas; `supervisor` puede consultar
-> únicamente indicadores; `admin` puede consultar indicadores y gestionar
+> puede acceder a encuestas y registrar respuestas; `supervisor` es un rol legado
+> sin panel administrativo; `admin` puede consultar indicadores y gestionar
 > cuentas. `admin` y `supervisor` no pueden responder encuestas. Una sesión
 > ausente, inválida, asociada a cuenta inactiva o con cambio de contraseña
 > pendiente debe impedir el acceso según la política definida. Añade pruebas
@@ -741,8 +781,8 @@ normalizadas, no transcripciones literales de los mensajes originales.
 ### Prompt G — Encuesta mensual idempotente
 
 > Implementa la obtención o creación de la encuesta mensual con una garantía de
-> idempotencia. Ante solicitudes simultáneas o repetidas para el mismo periodo,
-> debe existir como máximo una encuesta. Mantén la regla en la capa de
+> idempotencia. Ante solicitudes simultáneas o repetidas para el mismo tipo y
+> periodo, debe existir como máximo una encuesta. Mantén la regla en la capa de
 > aplicación/dominio y apóyala con una restricción de persistencia apropiada.
 
 ### Prompt H — Caché y prueba de carga
@@ -762,7 +802,7 @@ normalizadas, no transcripciones literales de los mensajes originales.
 |---|---|---|
 | RF-01 a RF-04 | `auth`, dependencias de autorización, frontend | Pruebas de login, cookie, roles y cambio de contraseña |
 | RF-05 a RF-09 | `encuestas`, frontend de encuestas | Pruebas de permisos, validación, anonimato y navegación |
-| RF-10 y RF-11 | `encuestas` / indicadores | Pruebas de umbral para N=4 y N=5 y autorización |
+| RF-10 y RF-11 | `encuestas` / indicadores | Pruebas de umbral para N=4 y N=5 y autorización exclusiva de `admin` |
 | RF-12 | `usuarios` / gestión de personal | Pruebas de rol administrador y contraseña temporal |
 | RF-13 | `encuestas` / gestión mensual | Pruebas de idempotencia por periodo |
 | RF-14 | Redis y módulo `encuestas` | Pruebas de caché, privacidad, invalidación y fallback |
@@ -777,6 +817,7 @@ normalizadas, no transcripciones literales de los mensajes originales.
 | RF-23 | `institucional` / auditoría | Pruebas de acceso de solo lectura y ausencia de secretos/encuestas |
 | RF-24 | `dashboard`, `reportes` e indicadores | Pruebas de comparaciones seguras, supresión complementaria y estados de interfaz |
 | RF-25 | `personal`, página de recuperación y frontend de acceso | Prueba de restablecimiento administrativo y advertencia de recuperación asistida sin simular correo |
+| RF-26 | `auth`, `branding`, perfil y recuperación SMTP | Pruebas de foto, logo, correo de respaldo y token de un solo uso |
 
 ## 10. Criterio de completitud SDD
 

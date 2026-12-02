@@ -1,4 +1,5 @@
 import { apiUrl } from "./base";
+import type { SurveyType } from "./surveys";
 
 export interface DimensionIndicator {
   dimension: string;
@@ -46,8 +47,9 @@ export async function fetchMonthlyIndicators(
   year: number,
   month: number,
   signal?: AbortSignal,
+  tipo: SurveyType = "bienestar",
 ): Promise<MonthlyIndicators> {
-  const query = new URLSearchParams({ anio: String(year), mes: String(month) });
+  const query = new URLSearchParams({ anio: String(year), mes: String(month), tipo });
   const response = await fetch(`${apiUrl("/encuestas/indicadores")}?${query}`, {
     headers: { Accept: "application/json" },
     credentials: "include",

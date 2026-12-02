@@ -1,6 +1,6 @@
 """Strict request and response schemas for session management."""
 
-from pydantic import BaseModel, ConfigDict, Field, StrictStr, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, StrictStr, field_validator
 
 from app.modulos.usuarios.dominio.rol_personal import RolPersonal
 
@@ -43,3 +43,45 @@ class UsuarioSesionResponse(BaseModel):
     rol: RolPersonal
     activo: bool
     debe_cambiar_password: bool
+    email_respaldo: str | None = None
+    tiene_foto: bool = False
+
+
+class ActualizarPerfilRequest(BaseModel):
+    """Self-service profile changes that do not alter authorization."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    nombre_completo: StrictStr = Field(min_length=3, max_length=160)
+    email_respaldo: EmailStr | None = Field(default=None, max_length=254)
+
+
+class SolicitarRecuperacionRequest(BaseModel):
+    """Generic account identifier used to request password recovery."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    identificador: StrictStr = Field(min_length=3, max_length=254)
+
+
+class CompletarRecuperacionRequest(BaseModel):
+    """Single-use reset token and its replacement password."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    token: StrictStr = Field(min_length=24, max_length=256)
+    password_nueva: StrictStr = Field(min_length=12, max_length=72)
+
+    @field_validator("password_nueva")
+    @classmethod
+    def validate_reset_password_bytes(cls, password: str) -> str:
+        if len(password.encode("utf-8")) > 72:
+            raise ValueError("La nueva contraseña no puede superar 72 bytes UTF-8.")
+        return password
+
+
+class EstadoRecuperacionResponse(BaseModel):
+    """Public recovery service state without revealing account data."""
+
+    disponible: bool
+    mensaje: str

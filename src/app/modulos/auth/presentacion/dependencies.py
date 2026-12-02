@@ -74,11 +74,11 @@ def require_admin(current_user: CurrentUser) -> UsuarioPersonalModel:
 
 
 def require_indicator_viewer(current_user: CurrentUser) -> UsuarioPersonalModel:
-    """Allow only admins and supervisors to view aggregate climate indicators."""
-    if current_user.rol not in {RolPersonal.ADMIN, RolPersonal.SUPERVISOR}:
+    """Allow only administrators to view aggregate climate indicators."""
+    if current_user.rol != RolPersonal.ADMIN:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Tu rol no tiene permiso para consultar indicadores.",
+            detail="Solo un administrador puede consultar indicadores.",
         )
     if current_user.debe_cambiar_password:
         raise HTTPException(
@@ -122,10 +122,10 @@ def require_indicator_token_viewer(request: Request, session: DbSession) -> obje
     if payload is None:
         return require_indicator_viewer(get_current_user(request, session))
 
-    if payload.get("role") not in {RolPersonal.ADMIN, RolPersonal.SUPERVISOR}:
+    if payload.get("role") != RolPersonal.ADMIN:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Tu rol no tiene permiso para consultar indicadores.",
+            detail="Solo un administrador puede consultar indicadores.",
         )
     if payload.get("must_change_password") is True:
         raise HTTPException(

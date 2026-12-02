@@ -1,20 +1,38 @@
 """FastAPI application entry point."""
 
-from contextlib import asynccontextmanager
+import asyncio
+import logging
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from redis import Redis
 from sqlalchemy import Engine
+from sqlalchemy.orm import sessionmaker
 
 from app.api.v1.router import api_router
-from app.modulos.encuestas.infraestructura.postgres_encuesta_repository import (
-    ensure_current_survey,
-)
+from app.modulos.encuestas.infraestructura.programacion_encuestas import generar_pendientes
 from app.modulos.usuarios.infraestructura.bootstrap import ensure_initial_admin
 from app.shared.config import get_settings
 from app.shared.database.base import Base
 from app.shared.database.session import get_engine
+
+logger = logging.getLogger(__name__)
+
+
+def actualizar_encuestas_programadas(engine: Engine) -> None:
+    with sessionmaker(bind=engine, expire_on_commit=False)() as session:
+        generar_pendientes(session)
+        session.commit()
+
+
+async def programar_encuestas(engine: Engine) -> None:
+    while True:
+        await asyncio.sleep(3600)
+        try:
+            await asyncio.to_thread(actualizar_encuestas_programadas, engine)
+        except Exception:
+            logger.exception("No se pudieron generar las encuestas mensuales programadas.")
 
 
 def create_app() -> FastAPI:
@@ -29,14 +47,20 @@ def create_app() -> FastAPI:
     @asynccontextmanager
     async def lifespan(application: FastAPI):
         application.state.redis = redis_client
+        scheduler: asyncio.Task[None] | None = None
         try:
             engine: Engine | None = get_engine()
             if engine is not None:
                 Base.metadata.create_all(engine)
                 ensure_initial_admin(engine)
-                ensure_current_survey(engine)
+                actualizar_encuestas_programadas(engine)
+                scheduler = asyncio.create_task(programar_encuestas(engine))
             yield
         finally:
+            if scheduler is not None:
+                scheduler.cancel()
+                with suppress(asyncio.CancelledError):
+                    await scheduler
             redis_client.close()
 
     application = FastAPI(

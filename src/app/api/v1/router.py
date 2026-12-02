@@ -6,6 +6,7 @@ from app.modulos.asistente.presentacion.asistente_routes import router as asiste
 from app.modulos.auth.presentacion.auth_routes import router as auth_router
 from app.modulos.encuestas.presentacion.encuestas_routes import router as encuestas_router
 from app.modulos.institucional.presentacion.institucional_routes import router as institucional_router
+from app.modulos.institucional.presentacion.branding_routes import router as branding_router
 from app.modulos.usuarios.presentacion.usuarios_routes import router as usuarios_router
 
 api_router = APIRouter()
@@ -13,6 +14,7 @@ api_router.include_router(asistente_router, prefix="/asistente", tags=["asistent
 api_router.include_router(auth_router, prefix="/auth", tags=["auth"])
 api_router.include_router(encuestas_router, prefix="/encuestas", tags=["encuestas"])
 api_router.include_router(institucional_router, prefix="/institucional", tags=["institucional"])
+api_router.include_router(branding_router, prefix="/branding", tags=["branding"])
 api_router.include_router(usuarios_router, prefix="/personal", tags=["personal"])
 
 

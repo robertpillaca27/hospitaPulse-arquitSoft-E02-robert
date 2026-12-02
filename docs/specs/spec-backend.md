@@ -41,14 +41,15 @@ no se considera implementado por esta especificación.
 
 > **Estado de alcance:** los requisitos marcados como preparación para producción
 > describen capacidades necesarias antes de incorporar personas o datos reales.
-> No implican que el envío de correo, la recuperación por correo o el despliegue
-> productivo ya estén implementados.
+> No implican que las invitaciones por correo ni el despliegue productivo estén
+> implementados. La recuperación por correo requiere SMTP configurado.
 >
 > Los módulos institucionales cuentan con almacenamiento y endpoints MVP bajo
 > `/institucional`. No se deben confundir con una solución lista para producción:
 > retención, despliegue controlado de migraciones, monitoreo, auditoría completa
-> de autenticación y varios flujos avanzados siguen pendientes. Existe una
-> migración inicial Alembic; los respaldos son manuales y locales.
+> de autenticación y varios flujos avanzados siguen pendientes. Existen
+> migraciones Alembic y respaldos manuales; la demostración AWS no dispone de
+> una política automatizada de respaldo y restauración.
 
 ## 2. Reglas de arquitectura
 
@@ -94,8 +95,8 @@ despliegue de producción.
 - Cachear únicamente el resultado seguro tras aplicar la regla de privacidad:
   agregados con `N ≥ 5` o un resultado enmascarado sin conteos ni promedios con
   `N < 5`. Nunca cachear respuestas individuales, credenciales, tokens ni identidad.
-- La clave se delimita por año y mes. Al persistir una nueva respuesta, invalidar
-  la clave del periodo correspondiente.
+- Para bienestar, la clave se delimita por año y mes y se invalida al persistir
+  una respuesta. Los indicadores de equipo consultan PostgreSQL sin esta caché.
 - Si Redis falla, registrar la incidencia y consultar PostgreSQL; el TTL limita
   la antigüedad máxima de una clave si una invalidación no pudiera realizarse.
 - Redis es una optimización: la indisponibilidad de la caché no debe cambiar la
@@ -137,7 +138,7 @@ En Docker Compose, la API debe resolver PostgreSQL con el nombre de servicio
 | Rol | Rutas autorizadas | Rutas denegadas |
 |---|---|---|
 | `staff` | Login/sesión, encuestas, enviar sugerencias/nominaciones, consultar planes publicados, organigrama, eventos, comunicaciones y reconocimientos propios/publicados. | Indicadores y moderación/administración institucional. |
-| `supervisor` | Login/sesión, indicadores, moderar sugerencias/reconocimientos, gestionar planes/eventos y preparar sus comunicaciones. | Encuestas, cuentas, organigrama y auditoría. |
+| `supervisor` | Login/sesión solamente; rol legado sin acceso al panel administrativo. | Encuestas, indicadores, moderación, cuentas, organigrama y auditoría. |
 | `admin` | Login/sesión, indicadores y administración de cuentas y módulos institucionales, incluida auditoría. | Obtener encuestas y registrar respuestas. |
 
 Una cuenta debe estar activa para autenticarse. Una cuenta que debe cambiar su
@@ -168,15 +169,22 @@ la marca de cambio obligatorio. Renovar la cookie/sesión tras el cambio.
 
 ### BE-RF-04 — Encuesta mensual idempotente
 
-Obtener o crear la encuesta correspondiente al mes actual. Solicitudes
-repetidas, incluidas las concurrentes, deben producir como máximo una encuesta
-por periodo.
+Permitir al administrador elegir modo automático o manual. En modo automático,
+crear encuestas pendientes por mes al iniciar y mediante revisión horaria; en
+modo manual, permitir preguntas personalizadas. El administrador elige clima de
+equipo independiente o integrado con bienestar. Se admite una encuesta por tipo
+y periodo, sin duplicar las preguntas de clima entre ambas encuestas. La
+generación copia las últimas preguntas definidas por grupo y preserva las
+encuestas existentes.
 
 ### BE-RF-05 — Registro anónimo
 
 Autorizar el envío únicamente para `staff`. Persistir las respuestas sin
-`usuario_id` ni una relación directa o indirecta recuperable que identifique al
-participante. La identidad autenticada sirve únicamente para autorizar el envío.
+`usuario_id` en los envíos. Se admite un envío por persona y encuesta mediante
+una marca de participación separada, creada en la misma transacción. Las marcas
+históricas se conservan; quien respondió en periodos sin marca podrá enviar una
+vez más. Las marcas y los metadatos operativos pueden permitir correlaciones
+técnicas. No se garantiza anonimato absoluto.
 
 ### BE-RF-06 — Validación de respuestas
 
@@ -186,9 +194,13 @@ coercionados.
 
 ### BE-RF-07 — Indicadores
 
-Autorizar indicadores solo a `admin` y `supervisor`. Con `N ≥ 5`, devolver el
+Autorizar indicadores únicamente a `admin`. Con `N ≥ 5`, devolver el
 total de respuestas, promedio general y promedios por dimensión. Con `N < 5`,
-enmascarar el resultado y no divulgar ninguno de esos valores.
+enmascarar el resultado y no divulgar ninguno de esos valores. N cuenta envíos,
+no personas distintas: los envíos históricos pueden incluir respuestas repetidas
+y el umbral no garantiza anonimato ni representatividad.
+Las preguntas negativas se invierten al calcular promedios. El reporte ofrece
+prioridades relativas y recomendaciones generales, sin diagnóstico individual.
 
 ### BE-RF-08 — Administración
 
@@ -270,13 +282,13 @@ errores del proveedor o una respuesta inválida, devolver un error explícito `5
 Permitir crear sugerencias sin persistir identidad, sesión, dirección IP ni
 metadatos que permitan asociar el texto con su remitente. El formulario puede
 contener categoría, título y detalle; el backend valida longitud y bloquea
-campos de identidad no declarados. `admin` y `supervisor` pueden clasificar,
+campos de identidad no declarados. `admin` puede clasificar,
 asignar y cambiar el estado de una sugerencia. La respuesta institucional se
 publica de forma general; no se crea un canal individual de seguimiento.
 
 ### BE-RF-13 — Planes de mejora
 
-Permitir a `admin` y `supervisor` crear y actualizar planes con objetivo,
+Permitir a `admin` crear y actualizar planes con objetivo,
 dimensión agregada, responsable institucional, acciones, plazos, estado y
 medida de avance. El personal puede consultar planes publicados. Las referencias
 a indicadores deben cumplir N ≥ 5 y evitar inferencia por comparación; no se
@@ -299,7 +311,7 @@ correo personal ni relaciones con encuestas.
 
 ### BE-RF-16 — Actividades y eventos
 
-Permitir a `admin` y `supervisor` crear, editar, cancelar y publicar eventos con
+Permitir a `admin` crear, editar, cancelar y publicar eventos con
 horario, ubicación, audiencia y cupo opcional. Usuarios autenticados pueden
 consultar eventos vigentes y confirmar o cancelar asistencia cuando se habilite.
 La asistencia se limita a la gestión del evento, tiene retención definida y no
@@ -308,8 +320,7 @@ se utiliza para inferir participación o respuestas de encuestas.
 ### BE-RF-17 — Comunicaciones institucionales
 
 Permitir redactar, previsualizar, programar, publicar, editar y archivar
-comunicaciones con audiencia, prioridad y vigencia. `admin` publica; `supervisor`
-puede preparar borradores sujetos a aprobación. Los usuarios autenticados solo
+comunicaciones con audiencia, prioridad y vigencia. Solo `admin` publica. Los usuarios autenticados
 consultan comunicaciones publicadas para su audiencia. Los acuses de lectura,
 si se activan, se limitan al propósito de comunicación y no contienen secretos.
 
@@ -321,6 +332,17 @@ acción, resultado, recurso y actor autenticado cuando exista. `admin` puede
 consultarlo en modo de solo lectura. Excluir contraseñas, tokens, claves,
 respuestas individuales, texto completo de sugerencias y datos personales
 innecesarios; definir retención y control de exportación antes del despliegue.
+
+### BE-RF-19 — Perfil, branding y recuperación segura
+
+- Exponer actualización autenticada de nombre, correo de respaldo y fotografía.
+- Restringir el cambio del logo institucional al rol `admin`.
+- Persistir imágenes binarias con validación de tipo y límite de 2 MB.
+- Emitir tokens aleatorios de recuperación de 30 minutos, persistir solo su
+  hash y marcar su uso al restablecer la contraseña.
+- Enviar el enlace únicamente al correo de respaldo mediante SMTP externo.
+- Si la cuenta o correo no existe, devolver una respuesta genérica sin revelar
+  información; si SMTP no está configurado, responder con error explícito.
 
 ## 6. Contratos HTTP
 
@@ -390,7 +412,17 @@ Elimina la cookie de sesión y responde `204 No Content`.
 ### 6.5 `GET /encuestas/actual`
 
 Requiere `staff` activo y sin cambio de contraseña pendiente. Devuelve la
-encuesta del periodo actual o la crea idempotentemente si todavía no existe.
+encuesta del periodo actual del `tipo` solicitado (`bienestar` por defecto o
+`equipo`). En modo automático genera pendientes idempotentemente; en modo manual
+devuelve `404` si todavía no existe.
+
+`GET /encuestas/lista` lista los periodos para personal.
+`GET /encuestas/configuracion` y `PUT /encuestas/configuracion` permiten a
+`admin` consultar y cambiar modo y formato de clima. `GET /encuestas/gestion` y
+`POST /encuestas/gestion` listan y crean encuestas para
+administradores; en automático solo se programan manualmente meses futuros.
+La creación acepta de 1 a 30 preguntas y rechaza duplicados por tipo/periodo o
+clima duplicado entre formatos.
 
 ### 6.6 `POST /encuestas/{encuesta_id}/respuestas`
 
@@ -418,15 +450,16 @@ encuesta del periodo actual o la crea idempotentemente si todavía no existe.
 - `201 Created`: respuestas aceptadas; acuse anónimo sin identidad del
   participante.
 - `404 Not Found`: encuesta inexistente.
-- `409 Conflict`: encuesta cerrada.
+- `409 Conflict`: encuesta futura, cerrada o ya respondida.
 - `422 Unprocessable Entity`: solicitud inválida o regla de dominio incumplida.
 - `401 Unauthorized` / `403 Forbidden`: sesión ausente o rol no autorizado.
 
-### 6.7 `GET /encuestas/indicadores?anio={anio}&mes={mes}`
+### 6.7 `GET /encuestas/indicadores?anio={anio}&mes={mes}&tipo={tipo}`
 
-- Requiere rol `admin` o `supervisor`.
+- Requiere rol `admin`.
 - `anio`: entero entre 2000 y 2100.
 - `mes`: entero entre 1 y 12.
+- `tipo`: `bienestar` o `equipo`; el valor predeterminado es `bienestar`.
 - Con `N < 5`: `enmascarado=true`; `total_respuestas` y
   `promedio_general` nulos; no devolver promedios por dimensión.
 - Con `N ≥ 5`: devolver `total_respuestas`, `promedio_general` y dimensiones.
@@ -467,13 +500,13 @@ estrictos que rechazan campos no declarados.
 
 | Ruta | Operación implementada | Acceso |
 |---|---|---|
-| `/sugerencias` | `POST` crear; `GET` listar con `limit`; `PATCH /{id}` moderar categoría, estado y respuesta pública | Envío solo `staff`; listado/moderación `admin`/`supervisor`. El contenido no guarda actor, cuenta, sesión ni IP; no hay canal de seguimiento individual. |
-| `/planes-mejora` | `GET`; `POST`; `PATCH /{id}` | Lectura autenticada; personal solo ve estados distintos de borrador; gestión `admin`/`supervisor`. |
-| `/reconocimientos` | `GET`; `POST`; `PATCH /{id}` moderar; `POST /{id}/consentimiento` | Nominación autenticada; moderación `admin`/`supervisor`; consulta y consentimiento limitados a persona destinataria. |
+| `/sugerencias` | `POST` crear; `GET` listar con `limit`; `PATCH /{id}` moderar categoría, estado y respuesta pública | Envío solo `staff`; listado/moderación solo `admin`. El contenido no guarda actor, cuenta, sesión ni IP; no hay canal de seguimiento individual. |
+| `/planes-mejora` | `GET`; `POST`; `PATCH /{id}` | Lectura autenticada; personal solo ve estados distintos de borrador; gestión solo `admin`. |
+| `/reconocimientos` | `GET`; `POST`; `PATCH /{id}` moderar; `POST /{id}/consentimiento` | Nominación autenticada; moderación solo `admin`; consulta y consentimiento limitados a persona destinataria. |
 | `/directorio` | `GET` personas activas por nombre e ID mínimo | Sesión autenticada; se usa para seleccionar destinatario de reconocimiento. |
 | `/organigrama` | `GET`; `POST`; `PATCH /{id}` | Consulta autenticada; escritura solo `admin`; se rechazan relaciones cíclicas. |
-| `/eventos` | `GET`; `POST`; `PATCH /{id}`; `POST /{id}/publicar`; `PUT` y `DELETE /{id}/asistencia` | Consulta según audiencia; gestión `admin`/`supervisor`; asistencia autenticada y limitada por cupo. |
-| `/comunicaciones` | `GET`; `POST`; `PATCH /{id}`; `POST /{id}/publicar` | Lectura según audiencia/vigencia; `supervisor` redacta/edita sus borradores; solo `admin` publica o archiva. |
+| `/eventos` | `GET`; `POST`; `PATCH /{id}`; `POST /{id}/publicar`; `PUT` y `DELETE /{id}/asistencia` | Consulta según audiencia; gestión solo `admin`; asistencia autenticada y limitada por cupo. |
+| `/comunicaciones` | `GET`; `POST`; `PATCH /{id}`; `POST /{id}/publicar` | Lectura según audiencia/vigencia; solo `admin` redacta, publica o archiva. |
 | `/auditoria` | `GET` con `limit`, `accion`, `resultado`, `actor_id`, `desde` y `hasta` | Solo `admin`; sin endpoints de edición o borrado. |
 
 El envío de una sugerencia no genera un evento de auditoría con el actor, porque
@@ -481,6 +514,20 @@ eso volvería a vincular la identidad con el contenido. La tabla de auditoría
 actual registra acciones administrativas genéricas y asistencia a eventos; aún
 no registra todos los intentos de login/logout ni aplica retención inmutable.
 La asistencia se almacena separada de las respuestas de encuestas.
+
+### 6.10 Perfil, branding y recuperación
+
+| Ruta | Operación | Acceso |
+|---|---|---|
+| `/auth/profile` | `PATCH` para nombre visible y correo de respaldo | Sesión |
+| `/auth/photo` | `PUT`, `GET`, `DELETE` para fotografía propia | Sesión |
+| `/auth/password-recovery` | `GET` estado; `POST` solicitar enlace | Público |
+| `/auth/password-reset` | `POST` completar enlace de un solo uso | Público con token |
+| `/branding` | `GET` estado; `PUT` y `DELETE` logo | Lectura pública; escritura `admin` |
+| `/branding/logo` | `GET` archivo del logo | Público |
+
+Las imágenes aceptadas son JPG, PNG o WebP con tamaño máximo de 2 MB. El enlace
+de recuperación caduca a los 30 minutos y no se guarda en texto plano.
 
 Este contrato no implementa programación avanzada, notificaciones, acuses de
 lectura, exportaciones ni filtros avanzados de eventos/planes. Existe una
@@ -504,13 +551,14 @@ adaptadores, conservando los contratos HTTP y las pruebas de privacidad.
   distinta a la documentada para el entorno.
 - **Privacidad:** aplicar el umbral en el backend antes de construir cualquier
   resultado divulgable.
-- **Anonimato:** la persistencia de respuestas no contiene identificadores de
-  usuario ni claves de correlación hacia la cuenta.
+- **Anonimato:** los envíos no contienen identificadores de usuario ni vínculos
+  directos a la cuenta. Las marcas de participación y metadatos operativos
+  pueden permitir correlaciones; no se garantiza anonimato absoluto.
 - **Tipado:** DTOs con Pydantic v2 estricto, límites explícitos y `extra="forbid"`
   donde aplique.
 - **Errores:** traducir errores de forma explícita a HTTP; no filtrar existencia
   de cuentas ni datos privados.
-- **Idempotencia:** asegurar unicidad de la encuesta por periodo mediante la
+- **Idempotencia:** asegurar unicidad de la encuesta por tipo y periodo mediante la
   regla de aplicación y una garantía de persistencia apropiada.
 
 ### RNF-07 — Despliegue de producción
@@ -603,7 +651,7 @@ prometer anonimato si la arquitectura o los metadatos permiten reidentificación
 | BE-AC-23 | Pregunta vacía, mayor a 1200 caracteres o con campos adicionales | Se solicita respuesta | Se devuelve `422` sin llamar al proveedor. |
 | BE-AC-24 | Falta API key, se supera el límite local, se agota la cuota o falla Gemini | Se solicita respuesta | Se devuelve respectivamente `503`, `429`, `503` o `502` sin fingir una respuesta exitosa. |
 | BE-AC-25 | Personal envía una sugerencia | Se persiste y luego se modera | No se guarda identidad, IP ni dato de sesión; solo roles autorizados pueden moderarla. |
-| BE-AC-26 | Se crea o publica un plan con indicadores | Un rol consulta el plan | La escritura exige `admin`/`supervisor`, la lectura pública exige publicación y cualquier indicador cumple N ≥ 5. |
+| BE-AC-26 | Se crea o publica un plan con indicadores | Un rol consulta el plan | La escritura exige `admin`, la lectura pública exige publicación y cualquier indicador cumple N ≥ 5. |
 | BE-AC-27 | Reconocimiento pendiente de consentimiento | Se intenta publicarlo | El sistema impide publicarlo; revocar consentimiento retira la publicación. |
 | BE-AC-28 | Usuario autenticado consulta o administra el organigrama | Ejecuta lectura o cambio | Lectura respeta autenticación; escritura está restringida a `admin` y omite datos personales no autorizados. |
 | BE-AC-29 | Usuario registra asistencia a un evento o consulta una comunicación | Ejecuta la operación | Se valida vigencia/audiencia; la asistencia no se usa en encuestas y las comunicaciones se publican según aprobación. |
@@ -631,13 +679,15 @@ prometer anonimato si la arquitectura o los metadatos permiten reidentificación
 > Implementa el caso de uso para registrar respuestas de encuesta. Valida que la
 > encuesta esté abierta, que las preguntas pertenezcan a ella y que cada valor
 > sea un entero estricto de 1 a 5. Autoriza solo `staff`; almacena las respuestas
-> sin `usuario_id` ni vínculo recuperable con la cuenta. Mantén FastAPI y
+> sin `usuario_id` ni vínculo directo con la cuenta. Una marca separada de
+> participación limita los envíos y puede permitir correlación con metadatos.
+> Mantén FastAPI y
 > SQLAlchemy fuera del dominio y del caso de uso. Traduce explícitamente errores
 > de dominio a códigos HTTP.
 
 ### BE-PROMPT-03 — Indicadores privados
 
-> Implementa indicadores mensuales para `admin` y `supervisor`. Si N es menor que
+> Implementa indicadores mensuales únicamente para `admin`. Si N es menor que
 > cinco, devuelve resultado enmascarado y omite conteo, promedio general y
 > dimensiones. Si N es cinco o más, devuelve esos agregados. Añade pruebas
 > específicas para N=0, N=4, N=5 y N>5, verificando los campos ausentes o nulos y
@@ -646,7 +696,7 @@ prometer anonimato si la arquitectura o los metadatos permiten reidentificación
 ### BE-PROMPT-04 — Autorización por rol
 
 > Protege en backend todas las rutas según el rol: `staff` responde encuestas;
-> `supervisor` consulta indicadores; `admin` consulta indicadores y gestiona
+> `supervisor` es un rol legado sin panel; `admin` consulta indicadores y gestiona
 > cuentas. `admin` y `supervisor` no pueden responder encuestas. Exige cuenta
 > activa y bloquea funciones hasta completar el cambio obligatorio de contraseña.
 > Añade pruebas positivas y negativas por rol.
@@ -661,7 +711,7 @@ prometer anonimato si la arquitectura o los metadatos permiten reidentificación
 ### BE-PROMPT-06 — Idempotencia mensual
 
 > Implementa obtener/crear encuesta mensual idempotente, incluso ante
-> solicitudes concurrentes. Asegura como máximo una encuesta por periodo usando
+> solicitudes concurrentes. Asegura como máximo una encuesta por tipo y periodo usando
 > una garantía apropiada en persistencia y cubre el comportamiento con pruebas.
 
 ### BE-PROMPT-07 — Preparación para producción
@@ -712,9 +762,10 @@ prometer anonimato si la arquitectura o los metadatos permiten reidentificación
   invalidación con el adaptador.
 - **Comprobaciones estáticas:** sintaxis Python, sintaxis del script JavaScript
   y configuración Docker Compose validadas.
-- **Migración y respaldos:** se agregó una migración inicial Alembic y scripts
-  manuales para PostgreSQL local. La migración del entorno AWS y la restauración
-  desde un respaldo no se han ejecutado/validado aquí.
+- **Migración y respaldos:** existen migraciones Alembic y scripts locales. Las
+  migraciones de encuestas se aplicaron en la demostración AWS tras probarlas
+  sobre una copia restaurada; se conservó un respaldo privado cifrado. Esto no
+  sustituye respaldos programados ni un procedimiento productivo aprobado.
 - **CI y E2E:** GitHub Actions contiene jobs de pruebas, build de contenedores y
   un smoke E2E Playwright (login administrativo e indicadores). No se afirma
   que el workflow ni el E2E se hayan ejecutado en GitHub/AWS.

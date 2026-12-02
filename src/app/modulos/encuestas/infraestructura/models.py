@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Integer, String, UniqueConstraint, func
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Integer, String, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.shared.database.base import Base
@@ -13,13 +13,14 @@ class EncuestaModel(Base):
 
     __tablename__ = "encuestas"
     __table_args__ = (
-        UniqueConstraint("anio", "mes", name="uq_encuesta_periodo"),
+        UniqueConstraint("anio", "mes", "tipo", name="uq_encuesta_periodo_tipo"),
         CheckConstraint("mes >= 1 AND mes <= 12", name="ck_encuesta_mes"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     anio: Mapped[int] = mapped_column(Integer, nullable=False)
     mes: Mapped[int] = mapped_column(Integer, nullable=False)
+    tipo: Mapped[str] = mapped_column(String(16), nullable=False, default="bienestar", server_default="bienestar")
     titulo: Mapped[str] = mapped_column(String(160), nullable=False)
     descripcion: Mapped[str] = mapped_column(String(500), nullable=False)
     estado: Mapped[str] = mapped_column(String(16), nullable=False, default="abierta")
@@ -46,7 +47,34 @@ class PreguntaEncuestaModel(Base):
     orden: Mapped[int] = mapped_column(Integer, nullable=False)
     dimension: Mapped[str] = mapped_column(String(64), nullable=False)
     texto: Mapped[str] = mapped_column(String(300), nullable=False)
+    invertida: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    grupo: Mapped[str] = mapped_column(String(16), nullable=False, default="bienestar", server_default="bienestar")
     encuesta: Mapped[EncuestaModel] = relationship(back_populates="preguntas")
+
+
+class ConfiguracionEncuestasModel(Base):
+    """Persistent monthly creation mode and the beginning of its automatic interval."""
+
+    __tablename__ = "configuracion_encuestas"
+
+    id: Mapped[str] = mapped_column(String(16), primary_key=True)
+    modo: Mapped[str] = mapped_column(String(16), nullable=False)
+    formato_clima: Mapped[str] = mapped_column(String(16), nullable=False, default="independiente", server_default="independiente")
+    automatico_desde_anio: Mapped[int] = mapped_column(Integer, nullable=False)
+    automatico_desde_mes: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
+class ParticipacionEncuestaModel(Base):
+    """A participation marker kept separate from anonymous answers."""
+
+    __tablename__ = "participaciones_encuesta"
+
+    encuesta_id: Mapped[str] = mapped_column(
+        ForeignKey("encuestas.id", ondelete="CASCADE"), primary_key=True
+    )
+    usuario_id: Mapped[str] = mapped_column(
+        ForeignKey("usuarios_personal.id", ondelete="CASCADE"), primary_key=True
+    )
 
 
 class RespuestaEncuestaModel(Base):

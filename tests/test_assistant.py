@@ -135,6 +135,29 @@ def test_chat_reports_provider_quota_without_exposing_provider_details(
     FakeGemini.instances[0].aio.aclose.assert_awaited_once()
 
 
+def test_chat_reports_invalid_api_key_without_exposing_provider_details(
+    api_client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class FakeInvalidKeyError(Exception):
+        code = 400
+
+    monkeypatch.setattr(asistente_routes.errors, "APIError", FakeInvalidKeyError)
+    FakeGemini.provider_error = FakeInvalidKeyError(
+        "API_KEY_INVALID: provider request details"
+    )
+
+    response = api_client.post(
+        "/api/v1/asistente/chat",
+        json={"pregunta": "Una pregunta abierta"},
+    )
+
+    assert response.status_code == 503
+    assert "clave de Gemini" in response.json()["detail"]
+    assert "provider request details" not in response.json()["detail"]
+    FakeGemini.instances[0].aio.aclose.assert_awaited_once()
+
+
 def test_chat_explains_unavailable_gemini_model_without_provider_details(
     api_client: TestClient,
     monkeypatch: pytest.MonkeyPatch,

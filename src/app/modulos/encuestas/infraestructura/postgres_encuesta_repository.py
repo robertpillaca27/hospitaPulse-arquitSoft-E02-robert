@@ -2,15 +2,16 @@
 
 from uuid import uuid4
 
-from sqlalchemy import Engine, func, select, update
+from sqlalchemy import case, func, select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, joinedload, sessionmaker
+from sqlalchemy.orm import Session, joinedload
 
 from app.modulos.encuestas.dominio.encuesta import (
     Encuesta,
     PreguntaEncuesta,
     PreguntaPlantilla,
 )
+from app.modulos.encuestas.dominio.encuesta_repository import RespuestaDuplicadaError
 from app.modulos.encuestas.dominio.indicadores import (
     IndicadorDimension,
     IndicadoresMensuales,
@@ -19,6 +20,7 @@ from app.modulos.encuestas.dominio.respuesta_anonima import RespuestaAnonima
 from app.modulos.encuestas.infraestructura.models import (
     EncuestaModel,
     PreguntaEncuestaModel,
+    ParticipacionEncuestaModel,
     RespuestaEncuestaModel,
     RespuestaLikertModel,
 )
@@ -27,8 +29,9 @@ from app.modulos.encuestas.infraestructura.models import (
 class PostgresEncuestaRepository:
     """Persist surveys in PostgreSQL with an idempotent monthly uniqueness rule."""
 
-    def __init__(self, session: Session) -> None:
+    def __init__(self, session: Session, tipo: str = "bienestar") -> None:
         self._session = session
+        self._tipo = tipo
 
     def obtener_o_crear_mensual(
         self,
@@ -37,14 +40,16 @@ class PostgresEncuestaRepository:
         titulo: str,
         descripcion: str,
         preguntas: tuple[PreguntaPlantilla, ...],
+        tipo: str = "bienestar",
     ) -> Encuesta:
         """Return the unique survey for the period or create its default template."""
-        survey = self._buscar_periodo(anio, mes)
+        survey = self._buscar_periodo(anio, mes, tipo)
         if survey is None:
             survey = EncuestaModel(
                 id=str(uuid4()),
                 anio=anio,
                 mes=mes,
+                tipo=tipo,
                 titulo=titulo,
                 descripcion=descripcion,
                 estado="abierta",
@@ -54,21 +59,56 @@ class PostgresEncuestaRepository:
                         orden=orden,
                         dimension=pregunta.dimension,
                         texto=pregunta.texto,
+                        invertida=pregunta.invertida,
+                        grupo=pregunta.grupo,
                     )
                     for orden, pregunta in enumerate(preguntas, start=1)
                 ],
             )
-            self._session.add(survey)
             try:
-                self._session.commit()
+                with self._session.begin_nested():
+                    self._session.add(survey)
+                    self._session.flush()
             except IntegrityError:
-                self._session.rollback()
-                survey = self._buscar_periodo(anio, mes)
+                survey = self._buscar_periodo(anio, mes, tipo)
                 if survey is None:
                     raise
 
-        self._cerrar_periodos_anteriores(anio, mes)
         return self._to_domain(survey)
+
+    def listar(self) -> list[Encuesta]:
+        surveys = self._session.scalars(
+            select(EncuestaModel)
+            .options(joinedload(EncuestaModel.preguntas))
+            .order_by(EncuestaModel.anio.desc(), EncuestaModel.mes.desc(), EncuestaModel.tipo)
+        ).unique().all()
+        return [self._to_domain(survey) for survey in surveys]
+
+    def obtener_periodo(self, anio: int, mes: int, tipo: str = "bienestar") -> Encuesta | None:
+        survey = self._buscar_periodo(anio, mes, tipo)
+        return self._to_domain(survey) if survey is not None else None
+
+    def ultima_plantilla(self, grupo: str, anio: int, mes: int) -> tuple[PreguntaPlantilla, ...]:
+        survey = self._session.scalars(
+            select(EncuestaModel)
+            .options(joinedload(EncuestaModel.preguntas))
+            .where(
+                (EncuestaModel.anio < anio)
+                | ((EncuestaModel.anio == anio) & (EncuestaModel.mes < mes)),
+                EncuestaModel.preguntas.any(PreguntaEncuestaModel.grupo == grupo),
+            )
+            .order_by(
+                EncuestaModel.anio.desc(), EncuestaModel.mes.desc(),
+                case((EncuestaModel.tipo == grupo, 0), else_=1),
+            )
+            .limit(1)
+        ).unique().first()
+        if survey is None:
+            return ()
+        return tuple(
+            PreguntaPlantilla(p.dimension, p.texto, p.invertida, p.grupo)
+            for p in survey.preguntas if p.grupo == grupo
+        )
 
     def obtener_por_id(self, encuesta_id: str) -> Encuesta | None:
         """Load a survey and its ordered questions by identifier."""
@@ -80,9 +120,17 @@ class PostgresEncuestaRepository:
         return self._to_domain(survey) if survey is not None else None
 
     def registrar_respuesta(
-        self, encuesta_id: str, respuestas: tuple[RespuestaAnonima, ...]
+        self, encuesta_id: str, respuestas: tuple[RespuestaAnonima, ...], usuario_id: str,
     ) -> None:
         """Persist a response without storing participant identity or service."""
+        self._session.add(ParticipacionEncuestaModel(encuesta_id=encuesta_id, usuario_id=usuario_id))
+        try:
+            self._session.flush()
+        except IntegrityError:
+            self._session.rollback()
+            if self._session.get(ParticipacionEncuestaModel, (encuesta_id, usuario_id)) is not None:
+                raise RespuestaDuplicadaError("Ya respondiste esta encuesta.")
+            raise
         submission = RespuestaEncuestaModel(id=str(uuid4()), encuesta_id=encuesta_id)
         submission.respuestas = [
             RespuestaLikertModel(
@@ -103,6 +151,7 @@ class PostgresEncuestaRepository:
             select(EncuestaModel.id).where(
                 EncuestaModel.anio == anio,
                 EncuestaModel.mes == mes,
+                EncuestaModel.tipo == self._tipo,
             )
         )
         if survey_id is None:
@@ -130,19 +179,26 @@ class PostgresEncuestaRepository:
                 dimensiones=(),
             )
 
+        valor_positivo = case(
+            (PreguntaEncuestaModel.invertida.is_(True), 6 - RespuestaLikertModel.valor),
+            else_=RespuestaLikertModel.valor,
+        )
         promedio_general = self._session.scalar(
-            select(func.avg(RespuestaLikertModel.valor))
+            select(func.avg(valor_positivo))
+            .select_from(RespuestaLikertModel)
             .join(
                 RespuestaEncuestaModel,
                 RespuestaEncuestaModel.id == RespuestaLikertModel.respuesta_id,
             )
+            .join(PreguntaEncuestaModel, PreguntaEncuestaModel.id == RespuestaLikertModel.pregunta_id)
             .where(RespuestaEncuestaModel.encuesta_id == survey_id)
         )
         promedios_dimension = self._session.execute(
             select(
                 PreguntaEncuestaModel.dimension,
-                func.avg(RespuestaLikertModel.valor),
+                func.avg(valor_positivo),
             )
+            .select_from(PreguntaEncuestaModel)
             .join(
                 RespuestaLikertModel,
                 RespuestaLikertModel.pregunta_id == PreguntaEncuestaModel.id,
@@ -170,24 +226,12 @@ class PostgresEncuestaRepository:
             ),
         )
 
-    def _buscar_periodo(self, anio: int, mes: int) -> EncuestaModel | None:
+    def _buscar_periodo(self, anio: int, mes: int, tipo: str) -> EncuestaModel | None:
         return self._session.scalar(
             select(EncuestaModel)
             .options(joinedload(EncuestaModel.preguntas))
-            .where(EncuestaModel.anio == anio, EncuestaModel.mes == mes)
+            .where(EncuestaModel.anio == anio, EncuestaModel.mes == mes, EncuestaModel.tipo == tipo)
         )
-
-    def _cerrar_periodos_anteriores(self, anio: int, mes: int) -> None:
-        self._session.execute(
-            update(EncuestaModel)
-            .where(
-                ((EncuestaModel.anio < anio)
-                 | ((EncuestaModel.anio == anio) & (EncuestaModel.mes < mes))),
-                EncuestaModel.estado == "abierta",
-            )
-            .values(estado="cerrada")
-        )
-        self._session.commit()
 
     @staticmethod
     def _to_domain(survey: EncuestaModel) -> Encuesta:
@@ -197,6 +241,8 @@ class PostgresEncuestaRepository:
                 orden=pregunta.orden,
                 dimension=pregunta.dimension,
                 texto=pregunta.texto,
+                invertida=pregunta.invertida,
+                grupo=pregunta.grupo,
             )
             for pregunta in sorted(survey.preguntas, key=lambda item: item.orden)
         )
@@ -208,14 +254,5 @@ class PostgresEncuestaRepository:
             descripcion=survey.descripcion,
             estado=survey.estado,
             preguntas=preguntas,
+            tipo=survey.tipo,
         )
-
-
-def ensure_current_survey(engine: Engine) -> None:
-    """Create the current month's survey when the database has no survey for it."""
-    from app.modulos.encuestas.aplicacion.gestionar_encuesta_use_case import (
-        GestionarEncuestaUseCase,
-    )
-
-    with sessionmaker(bind=engine, expire_on_commit=False)() as session:
-        GestionarEncuestaUseCase(PostgresEncuestaRepository(session)).obtener_encuesta_actual()

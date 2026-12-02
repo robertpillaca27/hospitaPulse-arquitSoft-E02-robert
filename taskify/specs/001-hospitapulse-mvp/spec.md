@@ -27,13 +27,14 @@ clima organizacional sin que mi identidad se vincule con mis respuestas.
 **Por qué tiene prioridad**: Es el flujo central que entrega valor al participante.
 
 **Prueba independiente**: Con una cuenta `staff`, iniciar sesión, completar el
-cambio de contraseña, responder los cinco valores Likert y comprobar el acuse
-anónimo y la persistencia sin identidad.
+cambio de contraseña y responder todas las preguntas de una encuesta disponible.
+Comprobar el acuse y que el envío no contiene identidad directa.
 
 **Escenarios de aceptación**:
 
-1. **Dado** un usuario anónimo, **cuando** abre la aplicación, **entonces** ve el
-   acceso antes de las funciones protegidas.
+1. **Dado** un usuario anónimo, **cuando** abre la aplicación, **entonces** ve
+   la portada pública con accesos separados para Personal y Administración; las
+   funciones privadas permanecen protegidas.
 2. **Dado** un `staff` con contraseña temporal, **cuando** accede, **entonces**
    debe cambiarla antes de utilizar el menú.
 3. **Dado** un `staff` autorizado, **cuando** envía respuestas Likert válidas,
@@ -44,10 +45,15 @@ anónimo y la persistencia sin identidad.
    vuelve a forzar la encuesta.
 6. **Dado** un usuario `admin` o `supervisor`, **cuando** intenta responder,
    **entonces** el backend lo rechaza.
+7. **Dado** un periodo anterior abierto, **cuando** el personal lo selecciona,
+   **entonces** puede consultar y responder la encuesta correspondiente.
+8. **Dado** que ya existe una marca de participación para la persona y la
+   encuesta, **cuando** intenta enviar nuevamente, **entonces** recibe un aviso
+   de que ya respondió; la encuesta sigue visible.
 
 ### Historia de usuario 2 — Consultar indicadores sin exponer grupos pequeños (Prioridad: P1)
 
-Como administrador o supervisor, quiero consultar los resultados del periodo
+Como administrador, quiero consultar los resultados del periodo
 para orientar decisiones sin divulgar grupos o valores que comprometan la
 privacidad.
 
@@ -67,6 +73,9 @@ verificando que el primero se enmascara y el segundo expone agregados.
 5. **Dado** Redis no disponible, **cuando** se consultan indicadores,
    **entonces** el sistema continúa desde la base de datos con la misma regla
    de privacidad.
+6. **Dado** un mes y un tipo de encuesta con cinco o más envíos, **cuando** el
+   administrador consulta el reporte, **entonces** ve indicadores, dimensiones,
+   prioridades relativas y recomendaciones generales y puede descargar un PDF.
 
 ### Historia de usuario 3 — Administrar acceso del personal (Prioridad: P1)
 
@@ -114,7 +123,7 @@ cerrar sesión y comprobar que al cumplirse diez minutos desaparece el acceso.
 
 Como integrante autenticado, quiero participar mediante sugerencias, planes,
 reconocimientos, organigrama, eventos y comunicaciones; los administradores
-y supervisores deben gestionar cada módulo según permisos.
+gestionan cada módulo según permisos.
 
 **Prueba independiente**: Recorrer las rutas institucionales con cuentas de
 `staff`, `supervisor` y `admin`, y validar lectura, escritura y moderación.
@@ -130,8 +139,7 @@ y supervisores deben gestionar cada módulo según permisos.
 4. **Dado** un evento vigente con cupo, **cuando** un usuario confirma asistencia,
    **entonces** la operación es idempotente y se audita separadamente.
 5. **Dado** una comunicación vigente para su audiencia, **cuando** el usuario
-   consulta, **entonces** la obtiene; un supervisor solo prepara borradores y
-   un administrador publica.
+   consulta, **entonces** la obtiene; solo un administrador prepara y publica.
 6. **Dado** un organigrama, **cuando** se modifica, **entonces** solo `admin`
    puede hacerlo y se rechazan relaciones cíclicas.
 
@@ -175,6 +183,26 @@ registro filtrando por acción, resultado, actor y fecha.
 4. **Dado** cualquier usuario, **cuando** intenta editar o eliminar auditoría,
    **entonces** no existe un endpoint para hacerlo.
 
+### Historia de usuario 8 — Gestionar encuestas mensuales (Prioridad: P1)
+
+Como administrador, quiero seleccionar creación automática o manual y elegir
+clima de equipo independiente o integrado para mantener cuestionarios por mes.
+
+**Prueba independiente**: Configurar un modo y formato, crear o generar una
+encuesta, consultar su historial y comprobar que no se reemplaza una existente.
+
+**Escenarios de aceptación**:
+
+1. **Dado** el modo automático, **cuando** llega un nuevo mes, **entonces** se
+   genera la encuesta faltante usando las últimas preguntas disponibles por tema.
+2. **Dado** el modo manual, **cuando** el administrador define periodo y
+   preguntas válidas, **entonces** puede crear una encuesta sin modificar las
+   respuestas existentes.
+3. **Dado** el modo automático, **cuando** el administrador define preguntas
+   propias para un periodo futuro, **entonces** puede programar esa encuesta.
+4. **Dado** un cambio de formato, **cuando** existen encuestas anteriores,
+   **entonces** estas no se modifican y no se duplica clima de equipo en el mes.
+
 ## Casos límite
 
 - Sesión ausente, inválida, expirada o asociada a una cuenta inactiva.
@@ -188,12 +216,17 @@ registro filtrando por acción, resultado, actor y fecha.
 - Proveedor Gemini sin clave, sin cuota, con modelo inexistente o respuesta
   inválida.
 - Origen frontend distinto o URL temporal del túnel HTTPS.
+- Encuesta futura o cerrada, segundo envío y respuesta histórica sin marca.
+- Cambio entre formatos independiente e integrado con encuestas ya creadas.
+- Una interrupción de la API durante un cambio de mes y su posterior recuperación.
+- Reporte solicitado con menos de cinco envíos para el tipo y periodo elegido.
 
 ## Requisitos
 
 ### Requisitos funcionales
 
-- **FR-001**: El sistema DEBE mostrar el acceso antes del contenido protegido.
+- **FR-001**: Sin sesión, el sistema DEBE mostrar únicamente accesos separados
+  para Personal y Administración, sin revelar menús ni contenido interno.
 - **FR-002**: El sistema DEBE autenticar contra cuentas activas, emitir una
   cookie HttpOnly JWT y evitar enumeración de usuarios.
 - **FR-003**: La sesión DEBE expirar de forma absoluta a los diez minutos.
@@ -203,7 +236,7 @@ registro filtrando por acción, resultado, actor y fecha.
 - **FR-006**: Las respuestas DEBEN validarse como enteros estrictos de 1 a 5 y
   persistirse sin identidad de participante.
 - **FR-007**: La creación de encuesta mensual DEBE ser idempotente.
-- **FR-008**: Solo `admin` y `supervisor` DEBEN consultar indicadores.
+- **FR-008**: Solo `admin` DEBE consultar indicadores.
 - **FR-009**: Con `N < 5` el sistema DEBE enmascarar conteos y promedios.
 - **FR-010**: Los indicadores seguros DEBEN poder cachearse e invalidarse por
   periodo, con degradación a base de datos.
@@ -216,7 +249,7 @@ registro filtrando por acción, resultado, actor y fecha.
 - **FR-015**: Las sugerencias DEBEN almacenarse sin actor ni metadatos
   identificables y solo moderarse por roles autorizados.
 - **FR-016**: Los planes DEBEN admitir lectura publicada y edición por
-  `admin`/`supervisor`.
+  `admin`.
 - **FR-017**: Los reconocimientos DEBEN requerir moderación y consentimiento
   antes de publicación.
 - **FR-018**: El organigrama DEBE permitir lectura autenticada y escritura
@@ -233,13 +266,43 @@ registro filtrando por acción, resultado, actor y fecha.
   no exista correo institucional configurado.
 - **FR-024**: Los clientes DEBEN incluir credenciales en llamadas protegidas y no
   almacenar JWT en JavaScript.
+- **FR-025**: Los usuarios DEBEN poder actualizar nombre, foto, correo de
+  respaldo y contraseña desde una página de perfil autenticada.
+- **FR-026**: Solo `admin` DEBE poder actualizar o restaurar el logo
+  institucional.
+- **FR-027**: La recuperación propia DEBE usar un enlace SMTP de un solo uso
+  enviado al correo de respaldo, o informar explícitamente que no está
+  configurada.
+- **REQ-001**: El administrador DEBE elegir creación automática o manual y
+  formato de clima de equipo independiente o integrado.
+- **REQ-002**: En modo automático, el sistema DEBE generar los periodos
+  pendientes según la fecha de Lima y reutilizar las últimas preguntas por tema
+  sin reemplazar encuestas existentes.
+- **REQ-003**: El administrador DEBE poder crear encuestas con preguntas
+  personalizadas; en modo automático solo puede programar meses futuros.
+- **REQ-004**: El sistema DEBE impedir duplicados por año, mes y tipo y evitar
+  duplicar las preguntas de equipo entre formatos en un mismo periodo.
+- **REQ-005**: El personal DEBE poder consultar encuestas por mes y enviar una
+  respuesta por cuenta y encuesta abierta; un segundo envío DEBE informar el
+  conflicto sin ocultar el formulario.
+- **REQ-006**: El administrador DEBE seleccionar mes y tipo para consultar
+  indicadores y dimensiones sujetos al umbral de cinco envíos por encuesta.
+- **REQ-007**: El reporte mensual DEBE ofrecer un PDF con indicadores,
+  dimensiones, prioridades relativas y recomendaciones generales no clínicas,
+  únicamente cuando se alcance el umbral.
+- **REQ-008**: Las credenciales y los datos DEBEN pertenecer al entorno conectado;
+  ninguna sincronización entre bases debe ejecutarse automáticamente.
 
 ### Entidades clave
 
 - **Usuario de personal**: identidad, rol, estado activo, correo institucional
   y condición de cambio de contraseña.
-- **Encuesta mensual**: periodo único, estado y cinco preguntas Likert.
+- **Encuesta mensual**: periodo, tipo, estado y preguntas Likert configurables;
+  la unicidad corresponde a año, mes y tipo.
 - **Respuesta anónima**: envío y valores Likert, sin vínculo de usuario.
+- **Participación**: marca separada de cuenta y encuesta, sin enlace directo al
+  envío; puede permitir correlaciones mediante metadatos.
+- **Configuración de encuestas**: modo de creación, formato y periodo pendiente.
 - **Indicadores mensuales**: conteo, promedio general, dimensiones y estado de
   enmascaramiento.
 - **Sugerencia**: categoría, contenido, estado y respuesta pública, sin actor.
@@ -270,17 +333,30 @@ registro filtrando por acción, resultado, actor y fecha.
   rechazo verificable para operaciones denegadas.
 - **SC-009**: Un despliegue local completo puede iniciarse y atender frontend,
   API, PostgreSQL y Redis.
+- **SC-010**: Para cada tipo y mes, la creación repetida conserva una sola
+  encuesta y no altera los envíos existentes.
+- **SC-011**: Para cada encuesta con al menos cinco envíos, el administrador
+  puede descargar un PDF con todos sus indicadores y dimensiones divulgables.
+- **SC-012**: El segundo envío con marca de participación recibe un rechazo;
+  el formulario permanece consultable.
 
 ## Supuestos y límites
 
 - Existe un único espacio de trabajo: Hospital Regional de Ayacucho.
 - La autenticación local no implementa Keycloak/SSO.
-- El envío automático de invitaciones y recuperación por correo no está
-  habilitado en el MVP; se usa recuperación asistida por administrador.
+- Las invitaciones automáticas no están habilitadas. La recuperación por correo
+  requiere SMTP configurado; si no está disponible, se usa recuperación asistida.
 - Los módulos institucionales son MVP y no cubren programación avanzada,
   calendarios, filtros analíticos, notificaciones o exportaciones completas.
 - La auditoría actual no registra todos los intentos de login/logout y no aplica
   todavía retención inmutable.
 - La prueba k6 documentada es evidencia local, no capacidad certificada.
+- Los envíos históricos sin marca pueden proceder de personas repetidas y no
+  permiten reconstruir su participación; N cuenta envíos, no personas.
+- La marca de participación y los metadatos pueden permitir correlación. La
+  ausencia de vínculo directo no garantiza anonimato absoluto ni cumplimiento
+  automático del principio I de la constitución; requiere revisión.
+- La API y la base de datos deben estar disponibles para la generación
+  automática; al recuperarse se procesan los meses pendientes.
 - AWS ECS y Cloudflare Quick Tunnel fueron usados para demostración; no
   constituyen producción institucional aprobada.

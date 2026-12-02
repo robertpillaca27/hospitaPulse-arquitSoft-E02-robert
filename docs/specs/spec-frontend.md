@@ -18,8 +18,8 @@ encuestas, consulta de indicadores y gestión visual de sesión.
 ### Estructura vigente del frontend
 
 - Las rutas ejecutables usan Next.js App Router en `frontend/src/app/`.
-- Las páginas directas son `/`, `/encuestas`, `/personal` y
-  `/recuperar-contrasena`.
+- Las páginas directas incluyen `/`, `/encuestas`, `/gestion-encuestas`,
+  `/personal`, `/perfil` y `/recuperar-contrasena`.
 - `/modulos/[module]` atiende los módulos institucionales conectados.
 - Los clientes HTTP viven en `frontend/src/lib/api/`; los componentes
   compartidos en `frontend/src/components/`.
@@ -54,16 +54,22 @@ validación o desarrollo adicional.
 
 ## 2. Requisitos funcionales
 
-### FE-RF-01 — Login como punto de entrada
+### FE-RF-01 — Inicio público y acceso opcional
 
-Cuando no existe una sesión válida, mostrar el formulario de inicio de sesión
-antes del menú y de las pantallas protegidas.
+Antes de autenticar, la interfaz muestra únicamente el selector de acceso.
+No revela navegación, indicadores, módulos ni contenido del panel. «Acceso
+personal» conduce a Encuestas, donde se
+autentica el rol `staff`. «Administración» conduce a `/personal`, donde se
+autentica `admin`. Después del acceso, Personal y Administrador regresan a su
+panel principal `/`; desde allí abren Encuestas o Usuarios y roles. La portada no reemplaza “Cerrar sesión” por
+un acceso nuevo cuando existe una sesión.
 
 ### FE-RF-02 — Menú diferenciado por rol
 
 - `staff`: mostrar navegación general y acceso a Encuestas; ocultar indicadores
   administrativos y gestión de cuentas.
-- `supervisor`: mostrar acceso a indicadores; ocultar encuesta y administración.
+- `supervisor`: cuenta legada sin acceso al panel; cerrar la sesión y solicitar
+  que un administrador revise su rol.
 - `admin`: mostrar indicadores y gestión de personal; ocultar respuesta de
   encuestas.
 
@@ -92,6 +98,9 @@ cambio.
 El personal autenticado puede abrir la encuesta actual y enviar respuestas
 Likert de 1 a 5. Tras el envío, mostrar confirmación y permitir volver al menú.
 No redirigir automáticamente a Encuestas al navegar de vuelta al resumen.
+El selector permite consultar meses anteriores y tipos disponibles. El
+formulario permanece visible después de responder; un segundo envío muestra el
+mensaje de participación previa.
 
 ### FE-RF-06 — Cierre de sesión voluntario
 
@@ -103,11 +112,19 @@ en la interfaz.
 
 ### FE-RF-07 — Indicadores
 
-Presentar a `admin` y `supervisor` los indicadores generales y por dimensión
+Presentar a `admin` los indicadores generales y por dimensión
 devueltos por la API. Si el backend marca el resultado enmascarado, no mostrar
 conteo ni promedios; presentar un mensaje que indique que el grupo no alcanza el
 mínimo de privacidad. El frontend no debe intentar recalcular ni inferir los
 datos suprimidos.
+
+El personal puede elegir una encuesta mensual, incluida una de meses anteriores.
+El administrador dispone de gestión del modo automático o manual, formato de
+clima independiente o integrado y preguntas personalizadas. Puede seleccionar
+el periodo y tipo para ver un reporte de prioridades relativas y recomendaciones
+no diagnósticas. Con al menos cinco envíos, puede descargar un PDF en color con
+encabezado, métricas agregadas, dimensiones y recomendaciones; es un informe de
+percepción no clínico y no incluye respuestas individuales.
 
 ### FE-RF-08 — Gestión visual de personal
 
@@ -168,12 +185,12 @@ revelen datos protegidos.
 Ofrecer un formulario sencillo con categoría, título opcional y detalle.
 Advertir que el mensaje es anónimo, no permite seguimiento individual y no debe
 incluir datos personales, clínicos o que identifiquen a participantes. Mostrar
-una confirmación genérica. `admin` y `supervisor` disponen de una bandeja de
+una confirmación genérica. `admin` dispone de una bandeja de
 moderación con filtros y estados, sin información del remitente.
 
 ### FE-RF-14 — Planes de mejora
 
-Mostrar a `admin` y `supervisor` una vista de planes con objetivo, dimensión
+Mostrar a `admin` una vista de planes con objetivo, dimensión
 agregada, responsable institucional, tareas, fechas, estado y progreso. Permitir
 crear, actualizar y cerrar planes según permisos. El personal puede consultar
 solo planes publicados. No mostrar enlaces a datos de grupos con N < 5.
@@ -227,9 +244,19 @@ conteos, valores parciales ni gráficas residuales.
 
 Cerrar la sesión visible y volver al acceso al cumplirse 10 minutos desde el
 login, aunque exista actividad. Ofrecer «¿Olvidaste tu contraseña?» en los
-formularios de acceso principales; mostrar que la recuperación por correo no
-está disponible y dirigir a contactar al administrador. La experiencia no debe
-afirmar que se envió un correo.
+formularios de acceso principales. Cuando SMTP está configurado, permitir
+solicitar un enlace al correo de respaldo; en caso contrario, dirigir al
+usuario al administrador. La experiencia no debe afirmar que se envió un
+correo si el backend rechaza la solicitud.
+
+### FE-RF-22 — Perfil, foto y logo institucional
+
+Ofrecer una página `/perfil` accesible para usuarios autenticados con edición de
+nombre, correo de respaldo, fotografía y cambio de contraseña. La vista debe
+permitir previsualizar la foto y eliminarla. Para `admin`, añadir una sección de
+identidad institucional para subir, reemplazar o restaurar el logo. La pantalla
+de recuperación debe solicitar usuario/correo cuando SMTP está disponible o,
+en su ausencia, informar que se debe contactar al administrador.
 
 ### Estado y límites del MVP institucional
 
@@ -291,9 +318,12 @@ El frontend debe integrarse, como mínimo, con estos contratos:
 - `POST /auth/logout`: cierre de sesión.
 - `PATCH /auth/password`: cambio de contraseña.
 - `GET /encuestas/actual`: encuesta mensual del usuario `staff`.
+- `GET /encuestas/lista`: historial de encuestas por mes.
+- `GET/PUT /encuestas/configuracion` y `GET/POST /encuestas/gestion`:
+  configuración y creación administrativa.
 - `POST /encuestas/{encuesta_id}/respuestas`: envío anónimo.
-- `GET /encuestas/indicadores?anio={anio}&mes={mes}`: indicadores de
-  `admin`/`supervisor`.
+- `GET /encuestas/indicadores?anio={anio}&mes={mes}&tipo={tipo}`: indicadores de
+  `admin`.
 - `POST /asistente/chat`: responde preguntas abiertas; se envía únicamente la
   pregunta actual.
 - `/institucional/sugerencias`, `/institucional/planes-mejora`,
@@ -301,6 +331,11 @@ El frontend debe integrarse, como mínimo, con estos contratos:
   `/institucional/eventos`, `/institucional/comunicaciones` y
   `/institucional/auditoria`: lectura y operaciones MVP según los permisos
   descritos en `docs/specs/spec-backend.md`.
+- `PATCH /auth/profile` y `PUT/GET/DELETE /auth/photo`: nombre visible, correo
+  de respaldo y fotografía propia.
+- `/auth/password-recovery` y `/auth/password-reset`: recuperación autónoma
+  mediante correo y token.
+- `/branding` y `/branding/logo`: identidad visual y administración del logo.
 
 Las peticiones que dependan de cookie deben configurarse para incluir
 credenciales según el cliente HTTP usado y las políticas de origen/CORS.
@@ -323,9 +358,9 @@ credenciales según el cliente HTTP usado y las políticas de origen/CORS.
 
 | ID | Dado | Cuando | Entonces |
 |---|---|---|---|
-| FE-AC-01 | Usuario sin sesión | Abre la aplicación | Ve login antes del menú. |
+| FE-AC-01 | Usuario sin sesión | Abre la aplicación | Ve únicamente el selector de acceso; no se muestran menús ni contenido interno. |
 | FE-AC-02 | Usuario `staff` autenticado | Abre el menú | Ve Encuestas y no ve indicadores ni gestión de cuentas. |
-| FE-AC-03 | Usuario `supervisor` autenticado | Abre el menú | Ve indicadores y no ve encuesta ni administración. |
+| FE-AC-03 | Cuenta legada `supervisor` autenticada | Abre la portada | No ve panel ni indicadores y conserva la opción de cerrar sesión. |
 | FE-AC-04 | Usuario `admin` autenticado | Abre el menú | Ve indicadores y gestión; no ve la opción de responder encuesta. |
 | FE-AC-05 | `staff` envía una respuesta válida | La API confirma el envío | Ve confirmación y puede volver al menú sin redirección automática. |
 | FE-AC-06 | Usuario `staff`, `admin` o `supervisor` autenticado en el menú | Selecciona “Cerrar sesión” en la barra superior | Se llama al endpoint logout y se muestra el formulario de acceso. |
@@ -342,8 +377,8 @@ credenciales según el cliente HTTP usado y las políticas de origen/CORS.
 | FE-AC-17 | El asistente no está configurado o falla el proveedor | Usuario envía una pregunta | Se muestra un error claro; no se presenta una respuesta vacía como exitosa. |
 | FE-AC-18 | Usuario con un rol autenticado | Abre la navegación | Ve los grupos ordenados, su ruta activa y solo enlaces disponibles y autorizados; los enlaces funcionan con teclado y en móvil. |
 | FE-AC-19 | `staff` envía una sugerencia | Se registra la propuesta | Recibe confirmación genérica y no se muestran datos de identidad o seguimiento individual. |
-| FE-AC-20 | `admin` o `supervisor` modera sugerencias | Actualiza categoría o estado | La bandeja no revela ni permite inferir quién envió cada mensaje. |
-| FE-AC-21 | `admin`/`supervisor` crea un plan o `staff` consulta planes | Se renderiza la vista | Se aplican permisos; resultados bajo N < 5 no se vinculan ni muestran. |
+| FE-AC-20 | `admin` modera sugerencias | Actualiza categoría o estado | La bandeja no revela ni permite inferir quién envió cada mensaje. |
+| FE-AC-21 | `admin` crea un plan o `staff` consulta planes | Se renderiza la vista | Se aplican permisos; resultados bajo N < 5 no se vinculan ni muestran. |
 | FE-AC-22 | Una nominación aún no cuenta con consentimiento | Se consulta la lista institucional | No se publica el reconocimiento ni el nombre de la persona nominada. |
 | FE-AC-23 | Usuario abre el organigrama | Busca un área o cargo | Ve la estructura autorizada sin información personal de contacto no permitida. |
 | FE-AC-24 | Usuario autenticado abre la agenda | Consulta próximos eventos | Ve eventos vigentes para su audiencia y puede confirmar o cancelar asistencia cuando esté habilitado. |
@@ -361,6 +396,9 @@ credenciales según el cliente HTTP usado y las políticas de origen/CORS.
 | FE-AC-36 | La aplicación se abre por HTTPS de un túnel Cloudflare | Se autentica un usuario y se consultan módulos protegidos | Frontend y `/api/v1` usan el mismo origen HTTPS; no hay contenido mixto ni error CORS, y la cookie HttpOnly se envía con `credentials: include`. |
 | FE-AC-37 | Se reinicia el servicio temporal de Cloudflare | Vuelve a obtenerse la URL del túnel | Se documenta que `trycloudflare.com` puede cambiar; los clientes reciben la nueva dirección sin presentarla como dominio permanente. |
 | FE-AC-38 | Administrador sube un Excel válido | Se importa el personal | Se crean cuentas nuevas en la base desplegada, se muestra el usuario y contraseña temporal una sola vez y se informan filas creadas u omitidas. |
+| FE-AC-39 | Personal ya respondió una encuesta | Vuelve a verla e intenta enviar | El formulario sigue visible y el envío recibe un aviso de respuesta previa. |
+| FE-AC-40 | Administrador selecciona periodo y tipo con N ≥ 5 | Descarga el reporte | Obtiene un PDF no clínico con indicadores, dimensiones y recomendaciones. |
+| FE-AC-41 | Administrador cambia modo o formato | Guarda la configuración | Los cambios se aplican sin reemplazar las encuestas y respuestas existentes. |
 
 ## 6. Prompt técnico de implementación — Frontend
 
@@ -370,7 +408,7 @@ credenciales según el cliente HTTP usado y las políticas de origen/CORS.
 > con credenciales; no almacenes JWT en localStorage ni lo expongas a JavaScript.
 > Para `staff`, habilita Encuestas, la navegación de regreso al menú y una opción
 > de cierre de sesión disponible en la barra superior del menú y tras responder.
-> Para `admin` y `supervisor`, ofrece el cierre de sesión en esa misma barra
+> Para `admin`, ofrece el cierre de sesión en esa misma barra
 > superior. Permite mantener la sesión activa si no se elige cerrar y conserva la
 > confirmación de envío si el personal cierra sesión. Muestra indicadores según
 > permisos y gestión de cuentas solo a `admin`.

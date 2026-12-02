@@ -99,7 +99,7 @@ class FakeSurveyRepository:
         return self.survey if encuesta_id == self.survey.id else None
 
     def registrar_respuesta(
-        self, encuesta_id: str, respuestas: tuple[RespuestaAnonima, ...]
+        self, encuesta_id: str, respuestas: tuple[RespuestaAnonima, ...], usuario_id: str
     ) -> None:
         self.registered = True
         self.last_submission = (encuesta_id, respuestas)
@@ -228,6 +228,7 @@ class IndicatorCacheTests(unittest.TestCase):
         GestionarEncuestaUseCase(repository, cache).registrar_respuesta(
             "survey-1",
             (RespuestaAnonima(pregunta_id="question-1", valor=4),),
+            "user-1",
         )
 
         self.assertTrue(repository.registered)

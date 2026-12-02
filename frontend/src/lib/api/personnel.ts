@@ -10,6 +10,8 @@ export interface SessionUser {
   rol: PersonnelRole;
   activo: boolean;
   debe_cambiar_password: boolean;
+  email_respaldo: string | null;
+  tiene_foto: boolean;
 }
 
 export interface PersonnelUser extends SessionUser {
@@ -71,7 +73,9 @@ function isSessionUser(value: unknown): value is SessionUser {
     && typeof value.email === "string"
     && isRole(value.rol)
     && typeof value.activo === "boolean"
-    && typeof value.debe_cambiar_password === "boolean";
+    && typeof value.debe_cambiar_password === "boolean"
+    && (value.email_respaldo === null || typeof value.email_respaldo === "string")
+    && typeof value.tiene_foto === "boolean";
 }
 
 function isPersonnelUser(value: unknown): value is PersonnelUser {
@@ -230,4 +234,71 @@ export function resetPersonnelPassword(userId: string): Promise<CreatedPersonnel
     { method: "POST" },
     isCreatedPersonnel,
   );
+}
+
+export function updateProfile(
+  nombreCompleto: string,
+  emailRespaldo: string | null,
+): Promise<SessionUser> {
+  return request(
+    "/api/v1/auth/profile",
+    {
+      method: "PATCH",
+      body: JSON.stringify({
+        nombre_completo: nombreCompleto,
+        email_respaldo: emailRespaldo,
+      }),
+    },
+    isSessionUser,
+  );
+}
+
+export function uploadProfilePhoto(file: File): Promise<SessionUser> {
+  const formData = new FormData();
+  formData.append("archivo", file);
+  return request(
+    "/api/v1/auth/photo",
+    { method: "PUT", body: formData },
+    isSessionUser,
+  );
+}
+
+export function deleteProfilePhoto(): Promise<void> {
+  return request("/api/v1/auth/photo", { method: "DELETE" });
+}
+
+export async function getProfilePhoto(): Promise<Blob | null> {
+  const response = await fetch(apiUrl("/api/v1/auth/photo"), {
+    credentials: "include",
+    cache: "no-store",
+  });
+  if (response.status === 404) return null;
+  if (!response.ok) throw new PersonnelApiError(`No se pudo cargar la foto (${response.status}).`, response.status);
+  return response.blob();
+}
+
+export interface PasswordRecoveryStatus {
+  disponible: boolean;
+  mensaje: string;
+}
+
+export function getPasswordRecoveryStatus(): Promise<PasswordRecoveryStatus> {
+  return request("/api/v1/auth/password-recovery", { method: "GET" });
+}
+
+export function requestPasswordRecovery(identifier: string): Promise<{ mensaje: string }> {
+  return request("/api/v1/auth/password-recovery", {
+    method: "POST",
+    body: JSON.stringify({ identificador: identifier }),
+  });
+}
+
+export function completePasswordRecovery(
+  token: string,
+  password: string,
+): Promise<{ mensaje: string }> {
+  return request("/api/v1/auth/password-reset", {
+    method: "POST",
+    body: JSON.stringify({ token, password_nueva: password }),
+  });
 }

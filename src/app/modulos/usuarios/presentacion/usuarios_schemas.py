@@ -51,6 +51,8 @@ class UsuarioPersonalResponse(BaseModel):
     activo: bool
     debe_cambiar_password: bool
     creado_en: datetime
+    email_respaldo: str | None = None
+    tiene_foto: bool = False
 
 
 class UsuarioCreadoResponse(BaseModel):

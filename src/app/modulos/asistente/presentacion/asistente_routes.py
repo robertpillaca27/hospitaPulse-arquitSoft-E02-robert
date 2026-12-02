@@ -95,12 +95,21 @@ async def responder_pregunta(
         )
     except errors.APIError as error:
         provider_status = getattr(error, "code", "no disponible")
+        provider_message = str(error)
         logger.warning(
             "El proveedor del asistente no pudo responder "
             "(tipo=%s, estado=%s).",
             type(error).__name__,
             provider_status,
         )
+        if provider_status in (400, "400") and "API_KEY_INVALID" in provider_message:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=(
+                    "La clave de Gemini configurada no es válida. "
+                    "Actualiza GEMINI_API_KEY en el backend y reinicia la API."
+                ),
+            ) from error
         if provider_status == 429 or provider_status == "429":
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

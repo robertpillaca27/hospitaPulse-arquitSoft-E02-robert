@@ -9,6 +9,8 @@ class PreguntaPlantilla:
 
     dimension: str
     texto: str
+    invertida: bool = False
+    grupo: str = "bienestar"
 
 
 PLANTILLA_PULSO_MENSUAL = (
@@ -34,6 +36,14 @@ PLANTILLA_PULSO_MENSUAL = (
     ),
 )
 
+PLANTILLA_CLIMA_EQUIPO = (
+    PreguntaPlantilla("apoyo", "En mi equipo nos ayudamos cuando surgen dificultades.", grupo="equipo"),
+    PreguntaPlantilla("comunicación", "En mi equipo podemos compartir ideas y preocupaciones con respeto.", grupo="equipo"),
+    PreguntaPlantilla("comunicación", "La información necesaria se comunica claramente entre los turnos.", grupo="equipo"),
+    PreguntaPlantilla("reconocimiento", "En mi equipo se valora la contribución de cada integrante.", grupo="equipo"),
+    PreguntaPlantilla("carga laboral", "Las tareas se distribuyen de forma justa dentro de mi equipo.", grupo="equipo"),
+)
+
 
 @dataclass(frozen=True, slots=True)
 class PreguntaEncuesta:
@@ -43,6 +53,8 @@ class PreguntaEncuesta:
     orden: int
     dimension: str
     texto: str
+    invertida: bool = False
+    grupo: str = "bienestar"
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,3 +68,4 @@ class Encuesta:
     descripcion: str
     estado: str
     preguntas: tuple[PreguntaEncuesta, ...]
+    tipo: str = "bienestar"

@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 
+import BrandMark from "@/components/brand-mark";
 import {
-  fetchCurrentSurvey,
+  fetchSurveys,
   SurveyApiError,
   submitSurveyResponse,
   type MonthlySurvey,
@@ -20,6 +21,7 @@ import {
 
 type LoadState =
   | { status: "loading" }
+  | { status: "empty" }
   | { status: "ready"; survey: MonthlySurvey }
   | { status: "forbidden"; message: string }
   | { status: "error"; message: string };
@@ -34,6 +36,7 @@ const options = [
 
 export default function SurveysPage() {
   const [loadState, setLoadState] = useState<LoadState>({ status: "loading" });
+  const [surveys, setSurveys] = useState<MonthlySurvey[]>([]);
   const [user, setUser] = useState<SessionUser | null>(null);
   const [sessionChecked, setSessionChecked] = useState(false);
   const [answers, setAnswers] = useState<Record<string, number>>({});
@@ -55,8 +58,15 @@ export default function SurveysPage() {
         setUser(sessionUser);
         setSessionChecked(true);
         if (sessionUser.debe_cambiar_password) return;
-        const survey = await fetchCurrentSurvey(controller.signal);
-        if (!controller.signal.aborted) setLoadState({ status: "ready", survey });
+        const availableSurveys = await fetchSurveys(controller.signal);
+        if (!controller.signal.aborted) {
+          setSurveys(availableSurveys);
+          const requestedId = new URLSearchParams(window.location.search).get("encuesta");
+          const first = availableSurveys.find((survey) => survey.id === requestedId)
+            ?? availableSurveys.find((survey) => survey.disponible)
+            ?? availableSurveys[0];
+          setLoadState(first ? { status: "ready", survey: first } : { status: "empty" });
+        }
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
@@ -99,8 +109,8 @@ export default function SurveysPage() {
           message: "Las cuentas de administrador y supervisor no pueden responder encuestas. Usa una cuenta con rol Personal.",
         });
       } else if (!sessionUser.debe_cambiar_password) {
-        const survey = await fetchCurrentSurvey();
-        setLoadState({ status: "ready", survey });
+        window.location.assign("/");
+        return;
       }
     } catch (error: unknown) {
       if (error instanceof SurveyApiError && error.status === 403) {
@@ -129,8 +139,8 @@ export default function SurveysPage() {
         });
         return;
       }
-      const survey = await fetchCurrentSurvey();
-      setLoadState({ status: "ready", survey });
+      window.location.assign("/");
+      return;
     } catch (error: unknown) {
       setAuthError(error instanceof Error ? error.message : "No se pudo cambiar la contraseña.");
     } finally {
@@ -156,6 +166,7 @@ export default function SurveysPage() {
       if (error instanceof SurveyApiError && error.status === 401) {
         setUser(null);
         setLoadState({ status: "loading" });
+        setSurveys([]);
         setSubmitError("Tu sesión expiró. Inicia sesión nuevamente para responder.");
         return;
       }
@@ -190,8 +201,11 @@ export default function SurveysPage() {
       <header className="survey-page-header">
         <Link className="survey-back-link" href="/">← Volver al resumen</Link>
         <div className="survey-header-account">
-          <span className="survey-brand">Hospita<span>Pulse</span></span>
-          {user?.rol === "staff" && !user.debe_cambiar_password && (
+          <span className="profile-brand">
+            <BrandMark />
+            <span className="survey-brand">Hospita<span>Pulse</span></span>
+          </span>
+          {user && !user.debe_cambiar_password && (
             <>
               <span className="survey-account-name">{user.nombre_completo}</span>
               <button className="personnel-logout" type="button" onClick={() => void handleLogout()} disabled={authWorking}>
@@ -213,11 +227,13 @@ export default function SurveysPage() {
             <p>Usa la cuenta que te autorizó el administrador. Tu identidad no se guardará junto con las respuestas.</p>
             <label>Usuario<input autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} required /></label>
             <label>Contraseña<input type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
-            <Link className="forgot-password-link" href="/recuperar-contrasena">¿Olvidaste tu contraseña?</Link>
+            <div className="auth-actions">
+              <Link className="forgot-password-link" href="/recuperar-contrasena">¿Olvidaste tu contraseña?</Link>
+              <button className="survey-submit-button auth-submit" type="submit" disabled={authWorking}>{authWorking ? "Ingresando…" : "Ingresar"}</button>
+            </div>
             {receipt && <p className="survey-logout-receipt" role="status">Respuesta enviada. La sesión se cerró correctamente.</p>}
             {submitError && <p className="survey-form-error" role="alert">{submitError}</p>}
             {authError && <p className="survey-form-error" role="alert">{authError}</p>}
-            <button className="survey-submit-button" type="submit" disabled={authWorking}>{authWorking ? "Ingresando…" : "Iniciar sesión"}</button>
           </form>
         )}
         {user?.debe_cambiar_password && (
@@ -245,12 +261,34 @@ export default function SurveysPage() {
           <div className="survey-state-card survey-error" role="alert">
             <h1>No se pudo abrir Encuestas</h1>
             <p>{loadState.message}</p>
-            <p>Verifica la conexión con PostgreSQL y el backend. La encuesta mensual se crea automáticamente.</p>
+            <p>Verifica la conexión con PostgreSQL y el backend.</p>
             <Link className="survey-secondary-button" href="/">Volver al resumen</Link>
           </div>
         )}
+        {user !== null && loadState.status === "empty" && (
+          <div className="survey-state-card"><h1>No hay encuestas disponibles</h1><p>El administrador aún no ha creado una encuesta.</p></div>
+        )}
         {user !== null && !user.debe_cambiar_password && loadState.status === "ready" && (
           <>
+            <label className="survey-period-picker">
+              <span>Encuesta por mes</span>
+              <select value={loadState.survey.id} disabled={submitting} onChange={(event) => {
+                const selected = surveys.find((survey) => survey.id === event.target.value);
+                if (!selected) return;
+                setLoadState({ status: "ready", survey: selected });
+                setAnswers({});
+                setReceipt(null);
+                setSubmitError(null);
+              }}>
+                {surveys.map((survey) => (
+                  <option value={survey.id} key={survey.id}>
+                    {new Intl.DateTimeFormat("es-PE", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(survey.anio, survey.mes - 1, 1)))}
+                    {" · "}{survey.titulo}
+                    {survey.disponible ? "" : " · Próximamente"}
+                  </option>
+                ))}
+              </select>
+            </label>
             <div className="survey-page-heading">
               <div>
                 <h1>{loadState.survey.titulo}</h1>
@@ -262,18 +300,25 @@ export default function SurveysPage() {
             </div>
             <div className="survey-privacy-note">
               <span aria-hidden="true">✓</span>
-              <p><strong>Tu respuesta no incluye tu nombre ni servicio.</strong> Los resultados solo se muestran en grupos de al menos 5 respuestas (N ≥ 5).</p>
+              <p><strong>Tu respuesta no incluye tu nombre ni servicio.</strong> Solo puedes responder una vez por encuesta. Se guarda una marca de participación por separado; los registros históricos y metadatos técnicos no garantizan anonimato absoluto.</p>
             </div>
             {receipt ? (
               <div className="survey-success" role="status">
                 <span>✓</span>
                 <h2>¡Gracias por participar!</h2>
                 <p>{receipt}</p>
+                <button className="survey-secondary-button" type="button" onClick={() => {
+                  setAnswers({});
+                  setSubmitError(null);
+                  setReceipt(null);
+                }}>Ver encuesta</button>
                 <button className="personnel-logout survey-success-logout" type="button" onClick={() => void handleLogout()} disabled={authWorking}>
                   {authWorking ? "Cerrando sesión…" : "Cerrar sesión"}
                 </button>
                 <Link className="survey-secondary-button" href="/">Volver al resumen</Link>
               </div>
+            ) : !loadState.survey.disponible ? (
+              <div className="survey-state-card" role="status">Esta encuesta estará disponible en su mes correspondiente.</div>
             ) : (
               <form className="survey-form" onSubmit={handleSubmit}>
                 <div className="likert-legend"><span>Tu opinión</span><span>Selecciona una opción del 1 al 5</span></div>

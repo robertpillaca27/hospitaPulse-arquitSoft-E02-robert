@@ -9,7 +9,11 @@ test("loads the mobile login and public health endpoint", async ({ page, request
   );
 
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Inicia sesión" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "¿Cómo deseas ingresar?" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Acceso personal/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Administración/ })).toBeVisible();
+  await page.getByRole("link", { name: /Acceso personal/ }).click();
+  await expect(page.getByRole("heading", { name: "Inicia sesión para responder" })).toBeVisible();
   await expect(page.getByLabel("Usuario")).toBeVisible();
   await expect(page.getByLabel("Contraseña")).toBeVisible();
   await expect(page.getByRole("button", { name: "Ingresar" })).toBeVisible();
@@ -21,6 +25,7 @@ test("administrator signs in and views protected indicators", async ({ page }) =
   test.skip(!username || !password, "E2E_ADMIN_USERNAME/E2E_ADMIN_PASSWORD no configuradas");
 
   await page.goto("/");
+  await page.goto("/personal");
   await page.getByLabel("Usuario").fill(username!);
   await page.getByLabel("Contraseña").fill(password!);
   await page.getByRole("button", { name: "Ingresar" }).click();
@@ -41,7 +46,7 @@ test("staff completes the monthly survey after changing the temporary password",
   const suffix = Date.now();
   const username = `e2e-${suffix}`;
 
-  await page.goto("/");
+  await page.goto("/personal");
   await page.getByLabel("Usuario").fill(adminUsername!);
   await page.getByLabel("Contraseña").fill(adminPassword!);
   await page.getByRole("button", { name: "Ingresar" }).click();
@@ -62,17 +67,20 @@ test("staff completes the monthly survey after changing the temporary password",
   await page.goto("/encuestas");
   await page.getByLabel("Usuario").fill(username);
   await page.getByLabel("Contraseña").fill(createdUser.password_temporal);
-  await page.getByRole("button", { name: "Iniciar sesión" }).click();
+  await page.getByRole("button", { name: "Ingresar" }).click();
 
   await expect(page.getByRole("heading", { name: "Cambia tu contraseña temporal" })).toBeVisible();
   const newPassword = `E2E-Change-${suffix}!`;
   await page.getByLabel("Contraseña temporal").fill(createdUser.password_temporal);
   await page.getByLabel("Nueva contraseña").fill(newPassword);
   await page.getByRole("button", { name: "Cambiar contraseña y continuar" }).click();
+  await expect(page.getByRole("heading", { name: /Un hospital que escucha/ })).toBeVisible();
+  await page.getByRole("link", { name: "Encuestas", exact: true }).click();
 
   const questions = page.locator("fieldset.survey-question");
-  await expect(questions).toHaveCount(5);
-  for (let index = 0; index < 5; index += 1) {
+  await expect(questions.first()).toBeVisible();
+  const questionCount = await questions.count();
+  for (let index = 0; index < questionCount; index += 1) {
     await questions.nth(index).getByRole("radio").last().check();
   }
   await page.getByRole("button", { name: /Enviar respuesta anónima/ }).click();

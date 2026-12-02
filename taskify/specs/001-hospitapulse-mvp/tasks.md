@@ -144,6 +144,56 @@ obtienen acceso y no existen operaciones de modificación.
 - [x] T085 Documentar inicio, pruebas y demostración en `README.md`
 - [x] T086 [P] Conservar evidencia de Playwright en `docs/evidence/playwright-junit.xml`
 - [x] T087 [P] Validar empaquetado servidor Next.js en `frontend/tests/server-bundle-manifests.test.mjs`
+- [x] T088 [US4] Permitir edición autenticada de perfil, correo de respaldo y
+  foto en `src/app/modulos/auth/presentacion/auth_routes.py` y
+  `frontend/src/app/perfil/page.tsx`
+- [x] T089 [US4] Implementar recuperación SMTP con token de un solo uso en
+  `src/app/modulos/auth/infraestructura/password_recovery.py`
+- [x] T090 [US4] Permitir a administradores gestionar el logo institucional en
+  `src/app/modulos/institucional/presentacion/branding_routes.py`
+- [x] T091 [US4] Persistir perfil, branding y tokens mediante
+  `migrations/versions/7c2b8d0f4a11_add_profile_branding_and_password_recovery.py`
+- [x] T092 [US4] Probar foto, logo y recuperación en
+  `tests/test_profile_recovery_branding.py`
+
+## Fase 11: Gestión mensual, reportes y despliegue de demostración
+
+**Prueba independiente**: seleccionar modo y formato, consultar encuestas por
+periodo, rechazar un segundo envío y obtener indicadores y PDF solo con N ≥ 5.
+
+- [x] T093 [US8] [REQ-001] Persistir modo, formato y marcas de participación en
+  `src/app/modulos/encuestas/infraestructura/models.py` y
+  `migrations/versions/1e9c2a78b341_survey_management.py`
+- [x] T094 [US8] [REQ-002] Recuperar periodos pendientes y copiar plantillas por
+  grupo en `src/app/modulos/encuestas/infraestructura/programacion_encuestas.py`
+  y programar la revisión en `src/app/main.py`
+- [x] T095 [US8] [REQ-003] Exponer gestión administrativa y preguntas manuales
+  en `src/app/modulos/encuestas/presentacion/encuestas_routes.py` y
+  `frontend/src/app/gestion-encuestas/page.tsx`
+- [x] T096 [US8] [REQ-004] Diferenciar tipo y grupo y garantizar unicidad por
+  periodo y tipo en `migrations/versions/2d4b8c17a521_survey_types.py` y
+  `src/app/modulos/encuestas/infraestructura/postgres_encuesta_repository.py`
+- [x] T097 [US1] [REQ-005] Consultar el historial y rechazar un segundo envío
+  con marca separada en `frontend/src/app/encuestas/page.tsx` y
+  `src/app/modulos/encuestas/infraestructura/postgres_encuesta_repository.py`
+- [x] T098 [US2] [REQ-006] Seleccionar periodo y tipo con protección por muestra
+  en `frontend/src/app/page.tsx` y
+  `src/app/modulos/encuestas/presentacion/encuestas_routes.py`
+- [x] T099 [US2] [REQ-007] Generar PDF no clínico con agregados y recomendaciones
+  en `frontend/src/lib/monthly-report.ts`
+- [x] T100 [US8] [REQ-001] [REQ-002] [REQ-004] [REQ-005] Probar programación,
+  formatos, duplicados y privacidad en `tests/test_encuestas_mensuales.py`
+- [x] T101 [US2] [REQ-006] [REQ-007] Probar reporte y flujos mensuales en
+  `frontend/tests/monthly-report.test.ts` y `frontend/e2e/monthly-surveys.spec.ts`
+- [x] T102 [US4] [REQ-008] Usar el origen HTTPS del túnel y documentar el
+  aislamiento de entornos en `frontend/src/lib/api/base.ts` y
+  `taskify/specs/001-hospitapulse-mvp/quickstart.md`; excluir archivos locales
+  de las imágenes mediante `.dockerignore` y `frontend/.dockerignore`
+- [ ] T103 [US8] Revisar institucionalmente el riesgo de correlación de marcas,
+  metadatos y envíos históricos frente al principio I de
+  `taskify/.specify/memory/constitution.md`
+- [ ] T104 Automatizar respaldos, migraciones controladas y restauraciones
+  verificadas para el entorno de despliegue en `.github/workflows/deploy-aws.yml`
 
 ## Dependencias y orden
 
@@ -153,6 +203,8 @@ obtienen acceso y no existen operaciones de modificación.
 4. Módulos institucionales dependen de sesión y roles, no de encuestas.
 5. Asistente puede validarse públicamente y no depende de datos internos.
 6. CI, contenedores y despliegue se validan después de las funciones.
+7. El PDF depende de indicadores divulgables; la creación automática depende de
+   la configuración persistida, las plantillas y la disponibilidad de API/base.
 
 ## Oportunidades paralelas realizadas
 

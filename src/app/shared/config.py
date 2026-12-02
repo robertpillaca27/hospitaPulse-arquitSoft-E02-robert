@@ -27,6 +27,13 @@ class Settings:
     session_cookie_secure: bool
     gemini_api_key: str | None
     gemini_model: str
+    smtp_host: str | None
+    smtp_port: int
+    smtp_username: str | None
+    smtp_password: str | None
+    smtp_from: str | None
+    smtp_use_tls: bool
+    password_reset_url: str
 
 
 @lru_cache
@@ -66,6 +73,15 @@ def get_settings() -> Settings:
     gemini_model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
     if not gemini_model:
         raise ValueError("GEMINI_MODEL no puede estar vacío.")
+    try:
+        smtp_port = int(os.getenv("SMTP_PORT", "587").strip())
+    except ValueError as error:
+        raise ValueError("SMTP_PORT debe ser un entero.") from error
+    smtp_host = os.getenv("SMTP_HOST", "").strip() or None
+    smtp_username = os.getenv("SMTP_USERNAME", "").strip() or None
+    smtp_password = os.getenv("SMTP_PASSWORD", "") or None
+    smtp_from = os.getenv("SMTP_FROM", "").strip() or smtp_username
+    smtp_use_tls = os.getenv("SMTP_USE_TLS", "true").strip().lower() == "true"
     return Settings(
         cors_allowed_origins=origins,
         database_url=database_url,
@@ -79,4 +95,13 @@ def get_settings() -> Settings:
         session_cookie_secure=os.getenv("SESSION_COOKIE_SECURE", "false").strip().lower() == "true",
         gemini_api_key=gemini_api_key,
         gemini_model=gemini_model,
+        smtp_host=smtp_host,
+        smtp_port=smtp_port,
+        smtp_username=smtp_username,
+        smtp_password=smtp_password,
+        smtp_from=smtp_from,
+        smtp_use_tls=smtp_use_tls,
+        password_reset_url=os.getenv(
+            "PASSWORD_RESET_URL", "http://localhost:3000/recuperar-contrasena"
+        ).strip(),
     )

@@ -1,10 +1,14 @@
 """Login, current-session, and password-change HTTP endpoints."""
 
+from datetime import UTC, datetime, timedelta
+import hashlib
+import secrets
 from typing import Annotated
+from uuid import uuid4
 
 import bcrypt
-from fastapi import APIRouter, Depends, HTTPException, Response, status
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Response, UploadFile, File, status
+from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
 
 from app.modulos.auth.infraestructura.credentials import (
@@ -12,21 +16,34 @@ from app.modulos.auth.infraestructura.credentials import (
     create_access_token,
 )
 from app.modulos.auth.presentacion.auth_schemas import (
+    ActualizarPerfilRequest,
     CambiarPasswordRequest,
+    CompletarRecuperacionRequest,
+    EstadoRecuperacionResponse,
     LoginRequest,
+    SolicitarRecuperacionRequest,
     UsuarioSesionResponse,
+)
+from app.modulos.auth.infraestructura.password_recovery import (
+    is_password_recovery_configured,
+    send_password_recovery_email,
 )
 from app.modulos.auth.presentacion.dependencies import (
     AUTH_COOKIE_NAME,
     CurrentUser,
     session_cookie_options,
 )
-from app.modulos.usuarios.infraestructura.models import UsuarioPersonalModel
+from app.modulos.usuarios.infraestructura.models import (
+    PasswordResetTokenModel,
+    UsuarioPersonalModel,
+)
 from app.shared.config import get_settings
 from app.shared.database.session import get_db_session
 
 router = APIRouter()
 DbSession = Annotated[Session, Depends(get_db_session)]
+_ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
+_MAX_IMAGE_BYTES = 2 * 1024 * 1024
 
 
 @router.post("/login", response_model=UsuarioSesionResponse, summary="Iniciar sesión")
@@ -116,3 +133,155 @@ def change_password(
         **session_cookie_options(),
     )
     return UsuarioSesionResponse.model_validate(current_user)
+
+
+@router.patch("/profile", response_model=UsuarioSesionResponse, summary="Actualizar mi perfil")
+def update_profile(
+    request: ActualizarPerfilRequest,
+    current_user: CurrentUser,
+    session: DbSession,
+) -> UsuarioSesionResponse:
+    backup_email = str(request.email_respaldo) if request.email_respaldo else None
+    current_user.nombre_completo = request.nombre_completo.strip()
+    current_user.email_respaldo = backup_email
+    session.commit()
+    session.refresh(current_user)
+    return UsuarioSesionResponse.model_validate(current_user)
+
+
+@router.put("/photo", response_model=UsuarioSesionResponse, summary="Cambiar foto de perfil")
+async def update_profile_photo(
+    current_user: CurrentUser,
+    session: DbSession,
+    archivo: UploadFile = File(...),
+) -> UsuarioSesionResponse:
+    if archivo.content_type not in _ALLOWED_IMAGE_TYPES:
+        raise HTTPException(400, "La foto debe ser JPG, PNG o WebP.")
+    content = await archivo.read()
+    if not content or len(content) > _MAX_IMAGE_BYTES:
+        raise HTTPException(413, "La foto no puede superar 2 MB.")
+    current_user.foto = content
+    current_user.foto_content_type = archivo.content_type
+    session.commit()
+    session.refresh(current_user)
+    return UsuarioSesionResponse.model_validate(current_user)
+
+
+@router.delete("/photo", status_code=status.HTTP_204_NO_CONTENT, summary="Quitar foto")
+def delete_profile_photo(current_user: CurrentUser, session: DbSession) -> Response:
+    current_user.foto = None
+    current_user.foto_content_type = None
+    session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/photo", summary="Obtener mi foto de perfil")
+def get_profile_photo(current_user: CurrentUser) -> Response:
+    if not current_user.foto or not current_user.foto_content_type:
+        raise HTTPException(404, "La cuenta no tiene una foto de perfil.")
+    return Response(
+        current_user.foto,
+        media_type=current_user.foto_content_type,
+        headers={"Cache-Control": "private, max-age=300"},
+    )
+
+
+@router.get(
+    "/password-recovery",
+    response_model=EstadoRecuperacionResponse,
+    summary="Consultar disponibilidad de recuperación",
+)
+def password_recovery_status() -> EstadoRecuperacionResponse:
+    available = is_password_recovery_configured()
+    return EstadoRecuperacionResponse(
+        disponible=available,
+        mensaje=(
+            "Se enviará un enlace al correo de respaldo."
+            if available
+            else "La recuperación por correo no está configurada. Contacta al administrador."
+        ),
+    )
+
+
+@router.post(
+    "/password-recovery",
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Solicitar recuperación por correo",
+)
+def request_password_recovery(
+    request: SolicitarRecuperacionRequest,
+    session: DbSession,
+) -> dict[str, str]:
+    if not is_password_recovery_configured():
+        raise HTTPException(
+            503,
+            "La recuperación por correo no está configurada. Contacta al administrador.",
+        )
+    identifier = request.identificador.strip()
+    user = session.scalar(
+        select(UsuarioPersonalModel).where(
+            UsuarioPersonalModel.activo.is_(True),
+            or_(
+                UsuarioPersonalModel.username == identifier,
+                UsuarioPersonalModel.email == identifier.lower(),
+                UsuarioPersonalModel.email_respaldo == identifier.lower(),
+            ),
+        )
+    )
+    if user is not None and user.email_respaldo:
+        token = secrets.token_urlsafe(32)
+        session.execute(
+            update(PasswordResetTokenModel)
+            .where(
+                PasswordResetTokenModel.usuario_id == user.id,
+                PasswordResetTokenModel.used_at.is_(None),
+            )
+            .values(used_at=datetime.now(UTC))
+        )
+        session.add(
+            PasswordResetTokenModel(
+                id=str(uuid4()),
+                usuario_id=user.id,
+                token_hash=hashlib.sha256(token.encode()).hexdigest(),
+                expires_at=datetime.now(UTC) + timedelta(minutes=30),
+            )
+        )
+        session.commit()
+        try:
+            send_password_recovery_email(str(user.email_respaldo), token)
+        except (OSError, RuntimeError) as error:
+            raise HTTPException(
+                503,
+                "No se pudo enviar el correo de recuperación. Inténtalo más tarde.",
+            ) from error
+    return {
+        "mensaje": (
+            "Si la cuenta existe y tiene un correo de respaldo, recibirás un enlace "
+            "de recuperación dentro de unos minutos."
+        )
+    }
+
+
+@router.post("/password-reset", summary="Completar recuperación de contraseña")
+def complete_password_recovery(
+    request: CompletarRecuperacionRequest,
+    session: DbSession,
+) -> dict[str, str]:
+    token_hash = hashlib.sha256(request.token.encode()).hexdigest()
+    record = session.scalar(
+        select(PasswordResetTokenModel).where(
+            PasswordResetTokenModel.token_hash == token_hash,
+            PasswordResetTokenModel.used_at.is_(None),
+            PasswordResetTokenModel.expires_at > datetime.now(UTC),
+        )
+    )
+    if record is None:
+        raise HTTPException(400, "El enlace no es válido o ya caducó.")
+    user = session.get(UsuarioPersonalModel, record.usuario_id)
+    if user is None or not user.activo:
+        raise HTTPException(400, "No se puede restablecer esta cuenta.")
+    user.password_hash = PasswordHasher.hash(request.password_nueva)
+    user.debe_cambiar_password = False
+    record.used_at = datetime.now(UTC)
+    session.commit()
+    return {"mensaje": "Tu contraseña fue actualizada. Ya puedes iniciar sesión."}

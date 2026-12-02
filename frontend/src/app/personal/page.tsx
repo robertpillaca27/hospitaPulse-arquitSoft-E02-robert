@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 
+import BrandMark from "@/components/brand-mark";
 import {
   changePassword,
   changePersonnelRole,
@@ -89,8 +90,17 @@ export default function PersonalPage() {
     getCurrentSession()
       .then(async (user) => {
         if (!active) return;
+        if (user.rol !== "admin") {
+          await logout();
+          if (!active) return;
+          setScreen({
+            status: "anonymous",
+            error: "Este acceso es exclusivo para administradores.",
+          });
+          return;
+        }
         setScreen({ status: "authenticated", user });
-        if (user.rol === "admin" && !user.debe_cambiar_password) {
+        if (!user.debe_cambiar_password) {
           await loadPersonnel();
         }
       })
@@ -115,8 +125,17 @@ export default function PersonalPage() {
     try {
       const user = await login(loginUsername.trim(), loginPassword);
       setLoginPassword("");
+      if (user.rol !== "admin") {
+        await logout();
+        setScreen({ status: "anonymous" });
+        setLoginError("Este acceso es exclusivo para administradores.");
+        return;
+      }
       setScreen({ status: "authenticated", user });
-      if (user.rol === "admin" && !user.debe_cambiar_password) await loadPersonnel();
+      if (!user.debe_cambiar_password) {
+        window.location.assign("/");
+        return;
+      }
     } catch (error: unknown) {
       setLoginError(error instanceof Error ? error.message : "No se pudo iniciar sesión.");
     } finally {
@@ -146,7 +165,10 @@ export default function PersonalPage() {
       setCurrentPassword("");
       setNextPassword("");
       setScreen({ status: "authenticated", user });
-      if (user.rol === "admin") await loadPersonnel();
+      if (user.rol === "admin") {
+        window.location.assign("/");
+        return;
+      }
     } catch (error: unknown) {
       setPasswordError(error instanceof Error ? error.message : "No se pudo cambiar la contraseña.");
     } finally {
@@ -248,7 +270,10 @@ export default function PersonalPage() {
     <main className="personnel-page">
       <header className="personnel-header">
         <Link className="survey-back-link" href="/">← Volver al resumen</Link>
-        <Link className="survey-brand" href="/">Hospita<span>Pulse</span></Link>
+        <Link className="profile-brand" href="/" aria-label="HospitaPulse, inicio">
+          <BrandMark />
+          <span className="survey-brand">Hospita<span>Pulse</span></span>
+        </Link>
       </header>
 
       <section className="personnel-content">
@@ -275,10 +300,12 @@ export default function PersonalPage() {
             </div>
             <label>Usuario<input autoComplete="username" value={loginUsername} onChange={(event) => setLoginUsername(event.target.value)} required /></label>
             <label>Contraseña<input type="password" autoComplete="current-password" value={loginPassword} onChange={(event) => setLoginPassword(event.target.value)} required /></label>
-            <Link className="forgot-password-link" href="/recuperar-contrasena">¿Olvidaste tu contraseña?</Link>
+            <div className="auth-actions">
+              <Link className="forgot-password-link" href="/recuperar-contrasena">¿Olvidaste tu contraseña?</Link>
+              <button className="personnel-primary-button auth-submit" type="submit" disabled={working}>{working ? "Ingresando…" : "Ingresar"}</button>
+            </div>
             {screen.error && <p className="personnel-form-error" role="alert">{screen.error}</p>}
             {loginError && <p className="personnel-form-error" role="alert">{loginError}</p>}
-            <button className="personnel-primary-button" type="submit" disabled={working}>{working ? "Ingresando…" : "Ingresar"}</button>
             <p className="personnel-login-help">La cuenta inicial se configura mediante <code>ADMIN_USERNAME</code> y <code>ADMIN_PASSWORD</code> en el `.env` del backend.</p>
           </form>
         )}
@@ -362,7 +389,7 @@ export default function PersonalPage() {
                     if (isPersonnelRole(event.target.value)) {
                       setNewAccount({ ...newAccount, rol: event.target.value });
                     }
-                  }}><option value="staff">Personal</option><option value="supervisor">Supervisor</option><option value="admin">Administrador</option></select><small>{roleDescriptions[newAccount.rol]}</small></label>
+                  }}><option value="staff">Personal</option><option value="admin">Administrador</option></select><small>{roleDescriptions[newAccount.rol]}</small></label>
                   {createError && <p className="personnel-form-error" role="alert">{createError}</p>}
                   <button className="personnel-primary-button" type="submit" disabled={working}>{working ? "Creando…" : "Crear cuenta"}</button>
                 </form>

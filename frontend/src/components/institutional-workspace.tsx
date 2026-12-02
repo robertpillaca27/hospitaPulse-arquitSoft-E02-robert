@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 
+import BrandMark from "@/components/brand-mark";
 import {
   cancelEventAttendance,
   confirmEventAttendance,
@@ -58,7 +59,7 @@ const moduleMeta: Record<InstitutionalModule, { title: string; description: stri
 };
 
 function isManager(user: SessionUser | null): boolean {
-  return user?.rol === "admin" || user?.rol === "supervisor";
+  return user?.rol === "admin";
 }
 
 function display(value: unknown): string {
@@ -192,7 +193,10 @@ export default function InstitutionalWorkspace({ module }: { module: Institution
   return (
     <main className="institutional-page">
       <header className="institutional-topbar">
-        <a className="survey-brand" href="/">hospita<span>pulse</span></a>
+        <a className="profile-brand" href="/">
+          <BrandMark />
+          <span className="survey-brand">hospita<span>pulse</span></span>
+        </a>
         <nav aria-label="Navegación" className="institutional-breadcrumb">
           <a href="/">Resumen</a><span>/</span><strong>{meta.title}</strong>
         </nav>

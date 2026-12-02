@@ -89,7 +89,7 @@ def test_suggestion_moderation_is_restricted_and_does_not_expose_sender(
     forbidden = client.get("/institucional/sugerencias")
     assert forbidden.status_code == 403
 
-    active_user.rol = RolPersonal.SUPERVISOR
+    active_user.rol = RolPersonal.ADMIN
     listed = client.get("/institucional/sugerencias")
     assert listed.status_code == 200
     assert len(listed.json()) == 1
@@ -116,7 +116,7 @@ def test_event_attendance_is_idempotent_and_audited_separately_from_survey_data(
     institutional_client: tuple[TestClient, SimpleNamespace, sessionmaker[Session]],
 ) -> None:
     client, active_user, factory = institutional_client
-    active_user.rol = RolPersonal.SUPERVISOR
+    active_user.rol = RolPersonal.ADMIN
     created = client.post(
         "/institucional/eventos",
         json={
@@ -154,7 +154,7 @@ def test_communications_list_filters_iso_timestamp_columns(
     institutional_client: tuple[TestClient, SimpleNamespace, sessionmaker[Session]],
 ) -> None:
     client, active_user, _ = institutional_client
-    active_user.rol = RolPersonal.SUPERVISOR
+    active_user.rol = RolPersonal.ADMIN
     created = client.post(
         "/institucional/comunicaciones",
         json={

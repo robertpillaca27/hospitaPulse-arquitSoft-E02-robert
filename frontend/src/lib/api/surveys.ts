@@ -5,6 +5,8 @@ export interface SurveyQuestion {
   orden: number;
   dimension: string;
   texto: string;
+  invertida: boolean;
+  grupo: SurveyType;
 }
 
 export interface MonthlySurvey {
@@ -15,6 +17,25 @@ export interface MonthlySurvey {
   descripcion: string;
   estado: string;
   preguntas: SurveyQuestion[];
+  tipo: SurveyType;
+  disponible: boolean;
+}
+
+export type SurveyMode = "automatico" | "manual";
+export type SurveyType = "bienestar" | "equipo";
+export type SurveyFormat = "independiente" | "integrada";
+export interface SurveySettings {
+  modo: SurveyMode;
+  formato_clima: SurveyFormat;
+}
+export type SurveyDimension = "bienestar" | "apoyo" | "comunicación" | "reconocimiento" | "carga laboral";
+export interface ManualSurvey {
+  anio: number;
+  mes: number;
+  titulo: string;
+  descripcion: string;
+  tipo: SurveyType;
+  preguntas: Array<{ dimension: SurveyDimension; texto: string; invertida: boolean; grupo: SurveyType }>;
 }
 
 export interface SurveyReceipt {
@@ -39,7 +60,9 @@ function isSurveyQuestion(value: unknown): value is SurveyQuestion {
   return typeof value.id === "string"
     && typeof value.orden === "number"
     && typeof value.dimension === "string"
-    && typeof value.texto === "string";
+    && typeof value.texto === "string"
+    && typeof value.invertida === "boolean"
+    && (value.grupo === "bienestar" || value.grupo === "equipo");
 }
 
 function isMonthlySurvey(value: unknown): value is MonthlySurvey {
@@ -50,6 +73,8 @@ function isMonthlySurvey(value: unknown): value is MonthlySurvey {
     && typeof value.titulo === "string"
     && typeof value.descripcion === "string"
     && typeof value.estado === "string"
+    && (value.tipo === "bienestar" || value.tipo === "equipo")
+    && typeof value.disponible === "boolean"
     && Array.isArray(value.preguntas)
     && value.preguntas.every(isSurveyQuestion);
 }
@@ -89,8 +114,37 @@ async function request<T>(
   return payload;
 }
 
-export function fetchCurrentSurvey(signal?: AbortSignal): Promise<MonthlySurvey> {
-  return request("/api/v1/encuestas/actual", { method: "GET", signal }, isMonthlySurvey);
+export function fetchCurrentSurvey(signal?: AbortSignal, tipo: SurveyType = "bienestar"): Promise<MonthlySurvey> {
+  return request(`/api/v1/encuestas/actual?tipo=${tipo}`, { method: "GET", signal }, isMonthlySurvey);
+}
+
+function isSurveyList(value: unknown): value is MonthlySurvey[] {
+  return Array.isArray(value) && value.every(isMonthlySurvey);
+}
+
+function isSurveyMode(value: unknown): value is SurveySettings {
+  return isRecord(value) && (value.modo === "automatico" || value.modo === "manual")
+    && (value.formato_clima === "independiente" || value.formato_clima === "integrada");
+}
+
+export function fetchSurveys(signal?: AbortSignal): Promise<MonthlySurvey[]> {
+  return request("/encuestas/lista", { method: "GET", signal }, isSurveyList);
+}
+
+export function fetchAdminSurveys(signal?: AbortSignal): Promise<MonthlySurvey[]> {
+  return request("/encuestas/gestion", { method: "GET", signal }, isSurveyList);
+}
+
+export function fetchSurveyMode(signal?: AbortSignal): Promise<SurveySettings> {
+  return request("/encuestas/configuracion", { method: "GET", signal }, isSurveyMode);
+}
+
+export function setSurveyMode(settings: SurveySettings): Promise<SurveySettings> {
+  return request("/encuestas/configuracion", { method: "PUT", body: JSON.stringify(settings) }, isSurveyMode);
+}
+
+export function createSurvey(survey: ManualSurvey): Promise<MonthlySurvey> {
+  return request("/encuestas/gestion", { method: "POST", body: JSON.stringify(survey) }, isMonthlySurvey);
 }
 
 export function submitSurveyResponse(

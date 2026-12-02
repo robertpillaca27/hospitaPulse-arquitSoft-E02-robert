@@ -1,8 +1,10 @@
 "use client";
 
-import { Fragment, useEffect, useState, type FormEvent } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 
+import BrandMark from "@/components/brand-mark";
+import ProfileAvatar from "@/components/profile-avatar";
 import { fetchApiHealth, type HealthResponse } from "@/lib/api/health";
 import {
   fetchMonthlyIndicators,
@@ -10,13 +12,18 @@ import {
   type MonthlyIndicators,
 } from "@/lib/api/indicators";
 import {
-  changePassword,
   getCurrentSession,
-  login,
   logout,
   PersonnelApiError,
   type SessionUser,
 } from "@/lib/api/personnel";
+import {
+  fetchAdminSurveys,
+  fetchSurveys,
+  type MonthlySurvey,
+  type SurveyType,
+} from "@/lib/api/surveys";
+import { createMonthlyReport, reportPriorities } from "@/lib/monthly-report";
 
 type ApiState =
   | { status: "loading" }
@@ -25,7 +32,13 @@ type ApiState =
 
 type IndicatorState =
   | { status: "loading" }
-  | { status: "ready"; data: MonthlyIndicators }
+  | { status: "ready"; data: MonthlyIndicators; tipo: SurveyType }
+  | { status: "error"; message: string };
+
+type CurrentSurveyState =
+  | { status: "loading" }
+  | { status: "ready"; survey: MonthlySurvey }
+  | { status: "empty" }
   | { status: "error"; message: string };
 
 type ViewerState =
@@ -52,6 +65,7 @@ const navigation = [
   { group: "PARTICIPACIÓN Y CULTURA", label: "Comunicaciones", href: "/modulos/comunicaciones", icon: "◉" },
   { group: "GESTIÓN", label: "Planes de mejora", href: "/modulos/planes-mejora", icon: "↗" },
   { group: "GESTIÓN", label: "Organigrama", href: "/modulos/organigrama", icon: "⌘" },
+  { group: "ADMINISTRACIÓN", label: "Gestionar encuestas", href: "/gestion-encuestas", icon: "▤" },
   { group: "ADMINISTRACIÓN", label: "Usuarios y roles", href: "/personal", icon: "♙" },
   { group: "ADMINISTRACIÓN", label: "Seguridad y auditoría", href: "/modulos/auditoria", icon: "⌑" },
 ];
@@ -80,16 +94,6 @@ function getLimaPeriod(date: Date): { year: number; month: number } {
   return { year: Number(year), month: Number(month) };
 }
 
-function getUserInitials(fullName: string): string {
-  return fullName
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0].toLocaleUpperCase("es-PE"))
-    .join("") || "HP";
-}
-
 function getRoleLabel(role: SessionUser["rol"]): string {
   if (role === "admin") return "Administrador";
   if (role === "supervisor") return "Supervisor";
@@ -109,17 +113,33 @@ function ApiStatus({ state }: { state: ApiState }) {
 export default function HomePage() {
   const [apiState, setApiState] = useState<ApiState>({ status: "loading" });
   const [indicatorState, setIndicatorState] = useState<IndicatorState>({ status: "loading" });
+  const [currentSurvey, setCurrentSurvey] = useState<CurrentSurveyState>({ status: "loading" });
+  const [teamSurvey, setTeamSurvey] = useState<CurrentSurveyState>({ status: "loading" });
   const [viewer, setViewer] = useState<ViewerState>({ status: "checking" });
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
   const [authError, setAuthError] = useState<string | null>(null);
   const [authWorking, setAuthWorking] = useState(false);
-  const [temporaryPassword, setTemporaryPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
   const [selectedPeriod, setSelectedPeriod] = useState("");
   const [periodOptions, setPeriodOptions] = useState<PeriodOption[]>([]);
+  const [periodLoadError, setPeriodLoadError] = useState<string | null>(null);
+  const [adminSurveys, setAdminSurveys] = useState<MonthlySurvey[]>([]);
+  const [indicatorType, setIndicatorType] = useState<SurveyType>("bienestar");
+  const [exportingReport, setExportingReport] = useState(false);
+  const [reportError, setReportError] = useState<string | null>(null);
   const [currentDate, setCurrentDate] = useState<Date | null>(null);
   const pathname = usePathname();
+  const surveysForPeriod = adminSurveys.filter((survey) =>
+    `${survey.anio}-${String(survey.mes).padStart(2, "0")}` === selectedPeriod,
+  );
+  const availableTypes = surveysForPeriod.length > 0
+    ? surveysForPeriod.map((survey) => survey.tipo)
+    : ["bienestar" as const];
+  const activeIndicatorType = availableTypes.includes(indicatorType) ? indicatorType : availableTypes[0];
+  const selectedSurveyLabel = activeIndicatorType === "equipo" ? "Clima de equipo" :
+    surveysForPeriod.some((survey) => survey.tipo === "bienestar" && survey.preguntas.some((question) => question.grupo === "equipo"))
+      ? "Bienestar y clima integrados" : "Bienestar";
+  const indicatorsMatchSelection = indicatorState.status === "ready"
+    && `${indicatorState.data.anio}-${String(indicatorState.data.mes).padStart(2, "0")}` === selectedPeriod
+    && indicatorState.tipo === activeIndicatorType;
 
   useEffect(() => {
     const now = new Date();
@@ -141,7 +161,7 @@ export default function HomePage() {
       .then((user) => {
         if (controller.signal.aborted) return;
         setViewer(
-          (user.rol === "admin" || user.rol === "supervisor") && !user.debe_cambiar_password
+          user.rol === "admin" && !user.debe_cambiar_password
             ? { status: "authorized", user }
             : { status: "forbidden", user },
         );
@@ -168,8 +188,8 @@ export default function HomePage() {
     const [year, month] = selectedPeriod.split("-").map(Number);
     const controller = new AbortController();
     setIndicatorState({ status: "loading" });
-    fetchMonthlyIndicators(year, month, controller.signal)
-      .then((data) => setIndicatorState({ status: "ready", data }))
+    fetchMonthlyIndicators(year, month, controller.signal, activeIndicatorType)
+      .then((data) => setIndicatorState({ status: "ready", data, tipo: activeIndicatorType }))
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
         if (error instanceof IndicatorsApiError && error.status === 401) {
@@ -180,54 +200,82 @@ export default function HomePage() {
         setIndicatorState({ status: "error", message });
       });
     return () => controller.abort();
-  }, [selectedPeriod, viewer]);
+  }, [selectedPeriod, viewer, activeIndicatorType]);
 
-  async function handleIndicatorLogin(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setAuthWorking(true);
-    setAuthError(null);
+  async function downloadMonthlyReport() {
+    if (!indicatorsMatchSelection || indicatorState.status !== "ready" || indicatorState.data.enmascarado) return;
+    const [year, month] = selectedPeriod.split("-").map(Number);
+    const periodLabel = periodOptions.find((period) => period.value === selectedPeriod)?.label ?? selectedPeriod;
+    setExportingReport(true);
+    setReportError(null);
     try {
-      const user = await login(username.trim(), password);
-      setPassword("");
-      if (user.debe_cambiar_password) {
-        window.location.assign(user.rol === "staff" ? "/encuestas" : "/personal");
-        return;
+      const current = await fetchMonthlyIndicators(year, month, undefined, activeIndicatorType);
+      if (current.anio !== year || current.mes !== month) {
+        throw new Error("El periodo del reporte no coincide con el seleccionado.");
       }
-      if (user.rol === "staff") {
-        setViewer({ status: "forbidden", user });
-        return;
-      }
-      if ((user.rol === "admin" || user.rol === "supervisor") && !user.debe_cambiar_password) {
-        setViewer({ status: "authorized", user });
-      } else {
-        setViewer({ status: "forbidden", user });
-      }
+      const pdf = await createMonthlyReport(current, periodLabel, selectedSurveyLabel);
+      pdf.save(`reporte-${selectedPeriod}-${activeIndicatorType}.pdf`);
     } catch (error: unknown) {
-      setAuthError(error instanceof Error ? error.message : "No se pudo iniciar sesión.");
+      setReportError(error instanceof Error ? error.message : "No se pudo descargar el reporte.");
     } finally {
-      setAuthWorking(false);
+      setExportingReport(false);
     }
   }
 
-  async function handleTemporaryPasswordChange(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setAuthWorking(true);
-    setAuthError(null);
-    try {
-      const user = await changePassword(temporaryPassword, newPassword);
-      setTemporaryPassword("");
-      setNewPassword("");
-      if (user.rol === "staff") {
-        setViewer({ status: "forbidden", user });
-      } else {
-        setViewer({ status: "authorized", user });
-      }
-    } catch (error: unknown) {
-      setAuthError(error instanceof Error ? error.message : "No se pudo cambiar la contraseña.");
-    } finally {
-      setAuthWorking(false);
-    }
-  }
+  useEffect(() => {
+    if (viewer.status !== "authorized") return;
+    const controller = new AbortController();
+    setPeriodLoadError(null);
+    fetchAdminSurveys(controller.signal)
+      .then((surveys) => {
+        setAdminSurveys(surveys);
+        setPeriodOptions((existing) => {
+          const periods = new Map(existing.map((item) => [item.value, item]));
+          for (const survey of surveys) {
+            const value = `${survey.anio}-${String(survey.mes).padStart(2, "0")}`;
+            const label = new Intl.DateTimeFormat("es-PE", {
+              month: "long", year: "numeric", timeZone: "UTC",
+            }).format(new Date(Date.UTC(survey.anio, survey.mes - 1, 1)));
+            periods.set(value, { value, label });
+          }
+          return [...periods.values()].sort((a, b) => b.value.localeCompare(a.value));
+        });
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) {
+          setPeriodLoadError(error instanceof Error ? error.message : "No se pudo cargar el historial.");
+        }
+      });
+    return () => controller.abort();
+  }, [viewer]);
+
+  useEffect(() => {
+    if (viewer.status !== "forbidden" || viewer.user.rol !== "staff" || viewer.user.debe_cambiar_password) return;
+    const controller = new AbortController();
+    setCurrentSurvey({ status: "loading" });
+    setTeamSurvey({ status: "loading" });
+    fetchSurveys(controller.signal)
+      .then((surveys) => {
+        if (controller.signal.aborted) return;
+        const period = getLimaPeriod(new Date());
+        const current = surveys.filter((survey) => survey.anio === period.year && survey.mes === period.month);
+        const wellbeing = current.find((survey) => survey.tipo === "bienestar");
+        const team = current.find((survey) => survey.tipo === "equipo")
+          ?? (wellbeing?.preguntas.some((question) => question.grupo === "equipo") ? wellbeing : undefined);
+        setCurrentSurvey(wellbeing ? { status: "ready", survey: wellbeing } : { status: "empty" });
+        setTeamSurvey(team ? { status: "ready", survey: team } : { status: "empty" });
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        const state: CurrentSurveyState = {
+          status: "error",
+          message: error instanceof Error ? error.message : "No se pudo consultar la encuesta.",
+        };
+        setCurrentSurvey(state);
+        setTeamSurvey(state);
+      });
+    return () => controller.abort();
+  }, [viewer]);
 
   async function handleIndicatorLogout() {
     setAuthWorking(true);
@@ -244,7 +292,11 @@ export default function HomePage() {
   }
 
   const indicatorBadge = indicatorState.status === "loading"
-    ? "CARGANDO INDICADORES"
+    ? viewer.status === "forbidden" && viewer.user.rol === "staff"
+      ? "PORTAL PERSONAL"
+      : viewer.status === "anonymous" || viewer.status === "unavailable"
+        ? "PORTAL INSTITUCIONAL"
+        : "CARGANDO INDICADORES"
     : viewer.status === "checking"
       ? "VERIFICANDO ACCESO"
       : viewer.status === "anonymous"
@@ -257,8 +309,15 @@ export default function HomePage() {
         ? "MUESTRA PROTEGIDA"
         : "DATOS ACTUALIZADOS";
   const visibleNavigation = navigation.filter((item) => {
+    if (viewer.status === "checking" || viewer.status === "anonymous" || viewer.status === "unavailable") {
+      return false;
+    }
+    if (viewer.status === "forbidden" && viewer.user.rol === "supervisor") {
+      return false;
+    }
     if (viewer.status === "forbidden" && viewer.user.rol === "staff") {
       return item.href !== "/personal"
+        && item.href !== "/gestion-encuestas"
         && item.href !== "/modulos/auditoria"
         && item.href !== "#indicadores";
     }
@@ -269,78 +328,57 @@ export default function HomePage() {
     return true;
   });
   const canLogoutFromMenu = viewer.status === "authorized"
-    || (viewer.status === "forbidden" && viewer.user.rol === "staff");
+    || viewer.status === "forbidden";
 
-  if (viewer.status === "checking" || viewer.status === "anonymous" || viewer.status === "unavailable") {
+  const sessionUser = viewer.status === "authorized" || viewer.status === "forbidden"
+    ? viewer.user
+    : null;
+
+  if (!sessionUser) {
     return (
-      <main className="entry-page">
-        <section className="entry-card">
-          <a className="entry-brand" href="/" aria-label="HospitaPulse">
-            <span className="brand-mark"><span>+</span></span>
-            <span className="brand-copy"><strong>hospita<span>pulse</span></strong><small>CLIMA ORGANIZACIONAL</small></span>
+      <main className="portal-entry-page">
+        <section className="portal-entry">
+          <a className="portal-brand" href="/" aria-label="HospitaPulse">
+            <BrandMark />
+            <span className="brand-copy">
+              <strong>hospita<span>pulse</span></strong>
+              <small>CLIMA ORGANIZACIONAL</small>
+            </span>
           </a>
-          {viewer.status === "checking" && (
-            <p className="entry-status" role="status">Verificando tu sesión…</p>
-          )}
-          {viewer.status === "unavailable" && (
-            <p className="entry-error" role="alert">{viewer.message}</p>
-          )}
-          {viewer.status === "anonymous" && (
-            <form className="entry-form" onSubmit={handleIndicatorLogin}>
+          <div className="portal-intro">
+            <span className="panel-kicker">ACCESO SEGURO</span>
+            <h1>¿Cómo deseas ingresar?</h1>
+            <p>Selecciona tu portal. La información del sistema se muestra únicamente después de autenticarte.</p>
+          </div>
+          <div className="portal-options">
+            <a className="portal-option portal-personnel" href="/encuestas">
+              <span className="portal-option-icon" aria-hidden="true">▤</span>
               <div>
-                <span className="panel-kicker">ACCESO SEGURO</span>
-                <h1>Inicia sesión</h1>
-                <p>Ingresa con la cuenta que te autorizó el administrador.</p>
+                <small>PERSONAL DEL HOSPITAL</small>
+                <h2>Acceso personal</h2>
+                <p>Entra para responder encuestas y consultar las funciones habilitadas para tu cuenta.</p>
               </div>
-              <label>Usuario
-                <input autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} required />
-              </label>
-              <label>Contraseña
-                <input type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required />
-              </label>
-              <a className="forgot-password-link" href="/recuperar-contrasena">¿Olvidaste tu contraseña?</a>
-              {authError && <p className="entry-error" role="alert">{authError}</p>}
-              <button className="personnel-primary-button" type="submit" disabled={authWorking}>
-                {authWorking ? "Ingresando…" : "Ingresar"}
-              </button>
-              <p className="entry-help">Tu rol determinará qué opciones estarán disponibles en el menú.</p>
-            </form>
-          )}
+              <span className="portal-arrow" aria-hidden="true">→</span>
+            </a>
+            <a className="portal-option portal-admin" href="/personal">
+              <span className="portal-option-icon" aria-hidden="true">⌑</span>
+              <div>
+                <small>GESTIÓN INSTITUCIONAL</small>
+                <h2>Administración</h2>
+                <p>Accede a indicadores, usuarios, identidad visual, módulos y auditoría.</p>
+              </div>
+              <span className="portal-arrow" aria-hidden="true">→</span>
+            </a>
+          </div>
+          <p className="portal-security-note">
+            <span aria-hidden="true">✓</span>
+            Las cuentas, respuestas y paneles permanecen protegidos hasta iniciar sesión.
+          </p>
         </section>
       </main>
     );
   }
 
-  if (viewer.status === "forbidden" && viewer.user.debe_cambiar_password) {
-    return (
-      <main className="entry-page">
-        <form className="entry-card entry-form" onSubmit={handleTemporaryPasswordChange}>
-          <div className="entry-brand">
-            <span className="brand-mark"><span>+</span></span>
-            <span className="brand-copy"><strong>hospita<span>pulse</span></strong><small>CLIMA ORGANIZACIONAL</small></span>
-          </div>
-          <div>
-            <span className="panel-kicker">ACTUALIZACIÓN OBLIGATORIA</span>
-            <h1>Cambia tu contraseña</h1>
-            <p>Debes reemplazar la contraseña temporal antes de entrar al sistema.</p>
-          </div>
-          <label>Contraseña temporal
-            <input type="password" autoComplete="current-password" value={temporaryPassword} onChange={(event) => setTemporaryPassword(event.target.value)} required />
-          </label>
-          <label>Nueva contraseña
-            <input type="password" autoComplete="new-password" minLength={12} maxLength={72} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} required />
-            <small>Usa al menos 12 caracteres.</small>
-          </label>
-          {authError && <p className="entry-error" role="alert">{authError}</p>}
-          <button className="personnel-primary-button" type="submit" disabled={authWorking}>
-            {authWorking ? "Guardando…" : "Cambiar contraseña y continuar"}
-          </button>
-        </form>
-      </main>
-    );
-  }
-
-  const sessionUser = viewer.user;
   const displayDate = currentDate
     ? new Intl.DateTimeFormat("es-PE", {
         day: "numeric",
@@ -357,20 +395,18 @@ export default function HomePage() {
         timeZone: "America/Lima",
       }).format(currentDate)
     : "--:--";
-  const displayWeekday = currentDate
+  const displayMonth = currentDate
     ? new Intl.DateTimeFormat("es-PE", {
-        day: "numeric",
         month: "long",
         timeZone: "America/Lima",
-        weekday: "long",
+        year: "numeric",
       }).format(currentDate).toLocaleUpperCase("es-PE")
-    : "ACTUALIZANDO FECHA";
-
+    : "ACTUALIZANDO";
   return (
     <main className="app-shell">
       <aside className="sidebar">
         <a className="brand" href="#resumen" aria-label="HospitaPulse, inicio">
-          <span className="brand-mark"><span>+</span></span>
+          <BrandMark />
           <span className="brand-copy"><strong>hospita<span>pulse</span></strong><small>CLIMA ORGANIZACIONAL</small></span>
         </a>
 
@@ -407,28 +443,27 @@ export default function HomePage() {
         <div className="privacy-sidebar">
           <span className="privacy-shield" aria-hidden="true">✓</span>
           <strong>Tu privacidad importa</strong>
-          <p>Las respuestas son anónimas. Los resultados solo se muestran en grupos de al menos {PRIVACY_MINIMUM_SAMPLE} respuestas.</p>
+          <p>Las respuestas no incluyen tu identidad. Los resultados se muestran con al menos {PRIVACY_MINIMUM_SAMPLE} respuestas; los envíos históricos pueden incluir respuestas repetidas.</p>
           <a href="#privacidad" aria-label="Ver cómo HospitaPulse protege tu privacidad">
             Conoce cómo te protegemos <span aria-hidden="true">↗</span>
           </a>
         </div>
-        <button className="nav-link settings-link" type="button">
+        {sessionUser && <a className="nav-link settings-link" href="/perfil">
           <span className="nav-icon" aria-hidden="true">⚙</span><span>Configuración</span>
-        </button>
-        <div className="profile">
-          <div className="avatar" aria-hidden="true">{getUserInitials(sessionUser.nombre_completo)}</div>
+        </a>}
+        {sessionUser ? <div className="profile">
+          <ProfileAvatar name={sessionUser.nombre_completo} hasPhoto={sessionUser.tiene_foto} />
           <span className="profile-copy">
             <strong title={sessionUser.nombre_completo}>{sessionUser.nombre_completo}</strong>
             <small>{getRoleLabel(sessionUser.rol)}</small>
           </span>
-        </div>
+        </div> : null}
       </aside>
 
       <section className="main-area" id="resumen">
         <header className="topbar">
           <div className="breadcrumbs"><span>HospitaPulse</span><b>/</b><strong>Resumen</strong></div>
           <div className="topbar-actions">
-            <ApiStatus state={apiState} />
             {canLogoutFromMenu && (
               <>
                 {authError && <span className="entry-error session-logout-error" role="alert">{authError}</span>}
@@ -442,9 +477,12 @@ export default function HomePage() {
                 </button>
               </>
             )}
-            <button type="button" className="icon-button notification-button" aria-label="Notificaciones">
-              ♧<i />
-            </button>
+            <span className="system-operational" role="status">
+              <span aria-hidden="true">♧</span> Sistema operativo
+            </span>
+            {sessionUser && <a className="icon-button profile-button" href="/perfil" aria-label="Abrir mi perfil">
+              ♙
+            </a>}
             <div className="topbar-date">
               <span>HOY · {displayTime}</span>
               <strong>{displayDate}</strong>
@@ -455,28 +493,22 @@ export default function HomePage() {
         <div className="dashboard-content">
           <div className="welcome-row">
             <div>
-              <div className="eyebrow"><span className="eyebrow-line" /> {displayWeekday}</div>
               <h1>Un hospital que escucha,<br /><span>un equipo que crece.</span></h1>
               <p className="welcome-description">Conoce cómo se siente nuestro equipo y construyamos juntos un mejor lugar para cuidar.</p>
             </div>
             <div className="welcome-actions">
               <span className="demo-badge"><span /> {indicatorBadge}</span>
-              {viewer.status !== "authorized" && (
-                <button className="primary-button" type="button" onClick={() => window.location.assign("/encuestas")}>
-                  Explorar encuestas <span>→</span>
-                </button>
-              )}
             </div>
           </div>
 
           <section className="hero-card" aria-label="Campaña de bienestar">
             <div className="hero-content">
-              <span className="hero-kicker"><span className="sparkle">✳</span> PULSO DE BIENESTAR · NOVIEMBRE</span>
+              <span className="hero-kicker"><span className="sparkle">✳</span> PULSO DE BIENESTAR · {displayMonth}</span>
               <h2>Tu voz puede<br />hacer la diferencia.</h2>
               <p>Comparte cómo te sientes. Es breve, confidencial y nos ayuda a cuidar mejor de quienes cuidan.</p>
-              {viewer.status !== "authorized" && (
+              {sessionUser?.rol === "staff" && (
                 <button className="hero-button" type="button" onClick={() => window.location.assign("/encuestas")}>
-                  Ver encuesta activa <span>↗</span>
+                  Ver encuestas <span>↗</span>
                 </button>
               )}
             </div>
@@ -494,6 +526,57 @@ export default function HomePage() {
             <span className="hero-index">01 — 03</span>
           </section>
 
+          <section className="dashboard-quick-grid" aria-label="Accesos principales">
+            <article className="profile-summary-card">
+              <div className="profile-summary-user">
+                <ProfileAvatar name={sessionUser.nombre_completo} hasPhoto={sessionUser.tiene_foto} className="profile-summary-avatar" />
+                <div>
+                  <span>{getRoleLabel(sessionUser.rol)}</span>
+                  <h2>{sessionUser.nombre_completo}</h2>
+                  <p>Tu espacio de trabajo está listo.</p>
+                </div>
+              </div>
+              <a href="/perfil">Editar perfil <span>→</span></a>
+            </article>
+            {sessionUser.rol === "staff" ? (
+              <>
+                <a className="quick-card quick-card-primary" href="/encuestas">
+                  <span className="quick-card-icon">▤</span>
+                  <span className="quick-card-copy"><small>PARTICIPACIÓN</small><strong>Responder encuesta</strong><em>Encuesta mensual anónima</em></span>
+                  <span className="quick-card-arrow">↗</span>
+                </a>
+                <a className="quick-card" href="/modulos/sugerencias">
+                  <span className="quick-card-icon blue">✦</span>
+                  <span className="quick-card-copy"><small>TU VOZ</small><strong>Enviar sugerencia</strong><em>Participación confidencial</em></span>
+                  <span className="quick-card-arrow">↗</span>
+                </a>
+                <a className="quick-card" href="/modulos/comunicaciones">
+                  <span className="quick-card-icon amber">◉</span>
+                  <span className="quick-card-copy"><small>INFORMACIÓN</small><strong>Comunicaciones</strong><em>Avisos vigentes para ti</em></span>
+                  <span className="quick-card-arrow">↗</span>
+                </a>
+              </>
+            ) : (
+              <>
+                <a className="quick-card quick-card-primary" href="#indicadores">
+                  <span className="quick-card-icon">▥</span>
+                  <span className="quick-card-copy"><small>ANALÍTICA</small><strong>Indicadores</strong><em>Resultados protegidos por periodo</em></span>
+                  <span className="quick-card-arrow">↓</span>
+                </a>
+                <a className="quick-card" href="/personal">
+                  <span className="quick-card-icon blue">♙</span>
+                  <span className="quick-card-copy"><small>ACCESOS</small><strong>Usuarios y roles</strong><em>Gestiona cuentas y permisos</em></span>
+                  <span className="quick-card-arrow">↗</span>
+                </a>
+                <a className="quick-card" href="/modulos/auditoria">
+                  <span className="quick-card-icon amber">⌑</span>
+                  <span className="quick-card-copy"><small>SEGURIDAD</small><strong>Auditoría</strong><em>Actividad administrativa</em></span>
+                  <span className="quick-card-arrow">↗</span>
+                </a>
+              </>
+            )}
+          </section>
+
           {viewer.status === "authorized" && (
           <section className="metrics-section" id="indicadores">
             <div className="section-heading">
@@ -504,10 +587,25 @@ export default function HomePage() {
                   className="period-button"
                   value={selectedPeriod}
                   onChange={(event) => setSelectedPeriod(event.target.value)}
-                  disabled={!selectedPeriod}
+                  disabled={!selectedPeriod || exportingReport}
                 >
                   {periodOptions.map((period) => (
                     <option key={period.value} value={period.value}>{period.label}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="period-picker">
+                <span className="visually-hidden">Tipo de encuesta para indicadores</span>
+                <select
+                  className="period-button"
+                  value={activeIndicatorType}
+                  disabled={exportingReport}
+                  onChange={(event) => {
+                    if (event.target.value === "bienestar" || event.target.value === "equipo") setIndicatorType(event.target.value);
+                  }}
+                >
+                  {availableTypes.map((tipo) => (
+                    <option key={tipo} value={tipo}>{tipo === "equipo" ? "Clima de equipo" : surveysForPeriod.some((survey) => survey.tipo === "bienestar" && survey.preguntas.some((question) => question.grupo === "equipo")) ? "Bienestar y clima integrados" : "Bienestar"}</option>
                   ))}
                 </select>
               </label>
@@ -562,11 +660,12 @@ export default function HomePage() {
                 </span></div>
               </article>
             </div>
-            <p className="demo-caption">Se contabilizan respuestas recibidas, no personas identificadas. Los datos se ocultan si hay menos de 5 respuestas.</p>
+            {periodLoadError && <p className="indicator-message indicator-error" role="alert">No se pudo cargar el historial completo: {periodLoadError}</p>}
+            <p className="demo-caption">Se contabilizan respuestas, no personas distintas. Los envíos históricos pueden incluir respuestas repetidas y sesgar los resultados.</p>
             <section className="dimension-results" aria-live="polite">
               <div className="dimension-results-heading">
                 <h3>Promedio por dimensión</h3>
-                <span>{indicatorState.status === "ready" && !indicatorState.data.enmascarado ? "Datos del periodo seleccionado" : "Protección de privacidad N ≥ 5"}</span>
+                <span>{indicatorState.status === "ready" && !indicatorState.data.enmascarado ? "Datos del periodo seleccionado" : "Umbral de 5 respuestas"}</span>
               </div>
               {indicatorState.status === "loading" && <p className="indicator-message" role="status">Cargando indicadores…</p>}
               {indicatorState.status === "error" && <p className="indicator-message indicator-error" role="alert">{indicatorState.message}</p>}
@@ -576,8 +675,8 @@ export default function HomePage() {
               {indicatorState.status === "ready" && !indicatorState.data.enmascarado && indicatorState.data.dimensiones.length === 0 && (
                 <p className="indicator-message">Aún no hay respuestas para este periodo.</p>
               )}
-              {indicatorState.status === "ready" && !indicatorState.data.enmascarado && indicatorState.data.dimensiones.map((item) => (
-                <div className="dimension-row" key={item.dimension}>
+              {indicatorState.status === "ready" && !indicatorState.data.enmascarado && indicatorState.data.dimensiones.map((item, index) => (
+                <div className={`dimension-row dimension-color-${index % 5}`} key={item.dimension}>
                   <span>{item.dimension}</span>
                   <div
                     className="dimension-track"
@@ -593,24 +692,87 @@ export default function HomePage() {
                 </div>
               ))}
             </section>
+            <section className="dimension-results" aria-live="polite">
+              <div className="dimension-results-heading">
+                <h3>Reporte del mes</h3>
+                <span>Orientación para la mejora del equipo</span>
+              </div>
+              <button
+                type="button"
+                className="report-download-button"
+                onClick={() => void downloadMonthlyReport()}
+                disabled={exportingReport || !indicatorsMatchSelection || indicatorState.status !== "ready" || indicatorState.data.enmascarado}
+              >
+                {exportingReport ? "Preparando PDF…" : "Descargar reporte en PDF"}
+              </button>
+              {reportError && <p className="indicator-message indicator-error" role="alert">{reportError}</p>}
+              {indicatorState.status === "loading" && <p className="indicator-message">Preparando el reporte…</p>}
+              {indicatorState.status === "error" && <p className="indicator-message">El reporte no está disponible porque no se pudieron consultar los indicadores.</p>}
+              {indicatorState.status === "ready" && indicatorState.data.enmascarado && (
+                <p className="indicator-message">El reporte estará disponible con al menos 5 respuestas.</p>
+              )}
+              {indicatorState.status === "ready" && !indicatorState.data.enmascarado && (
+                <>
+                  <p className="indicator-message">KPI observados: {indicatorState.data.total_respuestas} respuestas y promedio general {indicatorState.data.promedio_general?.toFixed(2) ?? "—"}/5. Una puntuación mayor indica una percepción más favorable.</p>
+                  <p className="indicator-message">Prioridades relativas: dimensiones con los promedios más bajos de este mes. Estos indicadores miden percepciones, no desempeño clínico; las sugerencias no son diagnósticos ni prueban causas. Contrástalas con el equipo.</p>
+                  <ul className="report-priorities">
+                    {reportPriorities(indicatorState.data).map((item) => (
+                      <li key={item.dimension}>
+                        <strong>{item.dimension}: {item.promedio.toFixed(2)}/5</strong>
+                        <span>{item.suggestion}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="indicator-message">Dar seguimiento a estos promedios en meses posteriores; compara solo encuestas con preguntas equivalentes. Las respuestas tardías pueden actualizar el reporte.</p>
+                </>
+              )}
+            </section>
           </section>
           )}
 
           <div className="bottom-grid">
-            {viewer.status !== "authorized" && (<section className="panel survey-panel" id="encuestas">
+            {sessionUser.rol === "staff" && (<section className="panel survey-panel" id="encuestas">
               <div className="panel-heading">
                 <div><span className="panel-kicker">PARTICIPA</span><h2>Encuestas para ti</h2></div>
-                <a className="text-link" href="/encuestas">Ver encuesta <span>→</span></a>
               </div>
-              <article className="survey-item">
+              <article className="survey-item survey-item-wellbeing">
                 <div className="survey-symbol">✳</div>
-                <div className="survey-info"><div className="survey-title-row"><h3>Pulso de bienestar mensual</h3><span className="live-tag"><i /> MENSUAL</span></div><p>Se genera automáticamente al inicio de cada periodo.</p><div className="survey-meta"><span>◷ 3 min</span><span>◉ Anónima</span><span className="deadline">Escala 1–5</span></div></div>
-                <a className="round-arrow" href="/encuestas" aria-label="Responder encuesta mensual">↗</a>
+                <div className="survey-info">
+                  {sessionUser.debe_cambiar_password ? (
+                    <p>Actualiza tu contraseña para consultar las encuestas.</p>
+                  ) : currentSurvey.status === "loading" ? (
+                    <p role="status">Cargando encuesta del mes…</p>
+                  ) : currentSurvey.status === "empty" ? (
+                    <><h3>Encuesta del mes</h3><p>No hay una encuesta creada para este mes.</p></>
+                  ) : currentSurvey.status === "error" ? (
+                    <><h3>Encuesta del mes</h3><p role="alert">{currentSurvey.message}</p></>
+                  ) : (
+                    <>
+                      <div className="survey-title-row">
+                        <h3>{currentSurvey.survey.titulo}</h3>
+                        <span className="live-tag"><i /> {currentSurvey.survey.estado === "abierta" ? "DISPONIBLE" : "CERRADA"}</span>
+                      </div>
+                      <p>{currentSurvey.survey.descripcion}</p>
+                      <div className="survey-meta"><span>◉ Respuestas sin identidad</span><span className="deadline">Escala 1–5</span></div>
+                    </>
+                  )}
+                </div>
+                <a className="round-arrow" href={currentSurvey.status === "ready" ? `/encuestas?encuesta=${encodeURIComponent(currentSurvey.survey.id)}` : "/encuestas"} aria-label="Ver encuestas mensuales">↗</a>
               </article>
-              <article className="survey-item second-survey">
+              <article className="survey-item survey-item-team second-survey">
                 <div className="survey-symbol blue-symbol">☼</div>
-                <div className="survey-info"><div className="survey-title-row"><h3>Clima de equipo</h3><span className="upcoming-tag">PRÓXIMAMENTE</span></div><p>Una mirada a cómo colaboramos día a día.</p><div className="survey-meta"><span>◷ 5 min</span><span>◉ Anónima</span></div></div>
-                <button className="round-arrow disabled-arrow" type="button" aria-label="Encuesta próximamente" disabled>↗</button>
+                <div className="survey-info">
+                  <div className="survey-title-row">
+                    <h3>{teamSurvey.status === "ready" && teamSurvey.survey.tipo === "equipo" ? teamSurvey.survey.titulo : "Clima de equipo"}</h3>
+                    {teamSurvey.status === "ready" && <span className="upcoming-tag">{teamSurvey.survey.estado !== "abierta" ? "CERRADA" : teamSurvey.survey.tipo === "bienestar" ? "INTEGRADA" : "DISPONIBLE"}</span>}
+                  </div>
+                  {sessionUser.debe_cambiar_password ? <p>Actualiza tu contraseña para consultar las encuestas.</p>
+                    : teamSurvey.status === "loading" ? <p role="status">Cargando encuesta…</p>
+                      : teamSurvey.status === "empty" ? <p>No hay una encuesta de clima de equipo para este mes.</p>
+                        : teamSurvey.status === "error" ? <p role="alert">{teamSurvey.message}</p>
+                          : <p>{teamSurvey.survey.tipo === "bienestar" ? "Incluida en la encuesta de bienestar." : teamSurvey.survey.descripcion}</p>}
+                </div>
+                {teamSurvey.status === "ready" && <a className="round-arrow" href={`/encuestas?encuesta=${encodeURIComponent(teamSurvey.survey.id)}`} aria-label="Ver encuesta de clima de equipo">↗</a>}
               </article>
             </section>)}
 
@@ -620,27 +782,29 @@ export default function HomePage() {
                 <span className="lock-icon">⌑</span>
               </div>
               <div className="privacy-visual">
-                <div className="privacy-ring"><div className="ring-inner"><span>✳</span><strong>100%</strong><small>ANÓNIMO</small></div></div>
-                <div className="privacy-copy"><strong>Tu identidad nunca<br />se comparte.</strong><p>Los resultados solo se muestran cuando hay suficientes respuestas para proteger a todos.</p></div>
+                <div className="privacy-ring"><div className="ring-inner"><span>✓</span><strong>N ≥ 5</strong><small>RESPUESTAS</small></div></div>
+                <div className="privacy-copy"><strong>Respuestas sin identidad</strong><p>La participación se registra por separado. Los envíos históricos pueden incluir respuestas repetidas; no se garantiza anonimato absoluto frente a acceso técnico.</p></div>
               </div>
               <div className="privacy-rule">
                 <span className="rule-check">✓</span>
-                <span><strong>Regla de muestra mínima</strong><small>Los grupos menores a {PRIVACY_MINIMUM_SAMPLE} se mantienen ocultos.</small></span>
+                <span><strong>Umbral de respuestas</strong><small>Los resultados con menos de {PRIVACY_MINIMUM_SAMPLE} respuestas se mantienen ocultos.</small></span>
                 <span className="rule-value">N ≥ {PRIVACY_MINIMUM_SAMPLE}</span>
               </div>
             </section>
           </div>
 
-          <footer className="page-footer"><span>HospitaPulse <b>·</b> Cuidar a quienes cuidan.</span><span><ApiStatus state={apiState} /></span></footer>
+          <footer className="page-footer"><span>HospitaPulse <b>·</b> Cuidar a quienes cuidan.</span></footer>
         </div>
       </section>
-      <nav className="mobile-nav" aria-label="Navegación móvil">
-        {visibleNavigation.map((item) => (
-          <a href={item.href} className={pathname === item.href ? "active" : ""} key={item.label}>
-            <span aria-hidden="true">{item.icon}</span><small>{item.label}</small>
-          </a>
-        ))}
-      </nav>
+      {visibleNavigation.length > 0 && (
+        <nav className="mobile-nav" aria-label="Navegación móvil">
+          {visibleNavigation.map((item) => (
+            <a href={item.href} className={pathname === item.href ? "active" : ""} key={item.label}>
+              <span aria-hidden="true">{item.icon}</span><small>{item.label}</small>
+            </a>
+          ))}
+        </nav>
+      )}
     </main>
   );
 }

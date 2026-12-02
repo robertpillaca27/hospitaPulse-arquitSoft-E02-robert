@@ -32,8 +32,11 @@ contraseñas solo como hash; secretos fuera del cliente
 
 ### Antes del diseño
 
-- **Privacidad por diseño**: CUMPLE en encuestas, indicadores y sugerencias;
-  pendiente de revisión institucional de metadatos y retención.
+- **Privacidad por diseño**: cumplimiento parcial en encuestas. Los envíos no
+  enlazan directamente con usuarios, pero la marca de participación por
+  cuenta/encuesta y los metadatos pueden permitir correlaciones; esta tensión
+  con el principio I requiere revisión institucional. Los indicadores aplican
+  supresión y las sugerencias no almacenan actor.
 - **Autorización en servidor**: CUMPLE en rutas principales y MVP institucional.
 - **Arquitectura modular**: CUMPLE parcialmente. Encuestas y personal utilizan
   dominio/casos de uso/puertos; las rutas institucionales mantienen deuda por
@@ -44,7 +47,8 @@ contraseñas solo como hash; secretos fuera del cliente
 
 ### Después del diseño
 
-- No se agregan excepciones de privacidad para integrar frontend o caché.
+- La caché no recibe datos individuales; la marca de participación se documenta
+  como tensión pendiente con la garantía estricta de privacidad.
 - La deuda del módulo institucional queda aislada y trazada como limitación.
 - No se declara cumplimiento productivo hasta resolver migraciones controladas,
   observabilidad, restauración, retención y aprobación.
@@ -96,11 +100,17 @@ operativamente dentro de `institucional` y `encuestas`, respectivamente.
 
 ### Encuestas e indicadores
 
-1. Se obtiene o crea una encuesta única por año/mes.
-2. La validación estricta rechaza campos inesperados y valores no Likert.
-3. El caso de uso persiste respuestas anónimas y luego invalida la caché.
-4. El caso de uso de indicadores aplica N >= 5 antes de entregar o cachear.
-5. Redis conserva únicamente agregados y degrada a PostgreSQL si falla.
+1. El administrador elige modo y formato; el programador recupera periodos
+   pendientes en hora de Lima y copia las últimas preguntas por grupo.
+2. Se garantiza una encuesta por año, mes y tipo y se evita duplicar el tema de
+   equipo entre formatos integrado e independiente.
+3. La validación exige responder todas las preguntas con valores Likert estrictos.
+   Una marca separada limita nuevos envíos por persona y encuesta.
+4. El caso de uso aplica N >= 5 por encuesta antes de entregar agregados.
+5. Redis conserva solo indicadores seguros de bienestar y degrada a PostgreSQL
+   si falla; equipo consulta la base directamente.
+6. El frontend crea un PDF con agregados, prioridades y recomendaciones no
+   clínicas, sin exportar respuestas individuales.
 
 ### Personal
 
@@ -126,6 +136,8 @@ operativamente dentro de `institucional` y `encuestas`, respectivamente.
 4. `InstitutionalWorkspace` integra los módulos MVP mediante una experiencia
    común.
 5. El chatbot envía solamente la pregunta corriente.
+6. La gestión permite crear encuestas manuales y consultar su historial; el
+   personal puede elegir periodos y el administrador elegir periodo y tipo.
 
 ### Entrega y validación
 
@@ -136,7 +148,10 @@ operativamente dentro de `institucional` y `encuestas`, respectivamente.
 3. GitHub Actions contiene CI de backend, frontend, E2E y contenedores.
 4. El workflow AWS construye imágenes y actualiza servicios ECS cuando se
    habilita.
-5. La demostración usa EFS, Cloud Map, ALB y un túnel temporal Cloudflare.
+5. La demostración usa EFS, Cloud Map, ALB y un túnel temporal Cloudflare. La
+   generación mensual corresponde a la API; el túnel solo proporciona acceso.
+6. La base local y la desplegada son independientes. Una migración de datos
+   requiere autorización, respaldo, comprobación y verificación explícitos.
 
 ## Seguimiento de complejidad
 
